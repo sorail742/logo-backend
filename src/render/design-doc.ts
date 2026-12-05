@@ -71,6 +71,10 @@ export const BLEND_MODES = [
 
 const base = {
   id: z.string().regex(/^[\w-]{1,40}$/),
+  // Groupe d'appartenance de l'élément (Studio : grouper / dégrouper). Optionnel :
+  // les éléments non groupés n'en ont pas. Le front génère un identifiant de 12
+  // caractères alphanumériques, d'où la même contrainte de forme que `id`.
+  groupId: z.string().regex(/^[\w-]{1,40}$/).optional(),
   name: z.string().max(120).optional(),
   role: z
     .enum(['background', 'title', 'subtitle', 'body', 'logo', 'cta', 'photo', 'decor', 'info'])

@@ -125,6 +125,21 @@ describe('rendu serveur des créations du Studio', () => {
     expect(designDocSchema.safeParse(bad).success).toBe(false);
   });
 
+  it('conserve le groupId des éléments groupés (Studio)', () => {
+    const grouped = doc();
+    (grouped.pages[0].elements[1] as TextElement).groupId = 'a1b2c3d4e5f6';
+    (grouped.pages[0].elements[2] as TextElement).groupId = 'a1b2c3d4e5f6';
+    const parsed = designDocSchema.safeParse(grouped);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.pages[0].elements[1].groupId).toBe('a1b2c3d4e5f6');
+      expect(parsed.data.pages[0].elements[2].groupId).toBe('a1b2c3d4e5f6');
+    }
+    const bad = doc();
+    (bad.pages[0].elements[1] as TextElement).groupId = 'x'.repeat(41);
+    expect(designDocSchema.safeParse(bad).success).toBe(false);
+  });
+
   it('convertit le texte en tracés, y compris en arc', () => {
     const svg = renderDesignPage(doc(), 0);
     expect(svg).not.toContain('<text');
