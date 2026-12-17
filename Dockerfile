@@ -18,4 +18,7 @@ COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/assets ./assets
 COPY package.json ./
 EXPOSE 3001
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]
+# prisma est en dependencies (pas devDependencies) : le CLI doit survivre au
+# prune pour appliquer les migrations au démarrage. Chemin explicite plutôt
+# que npx, pour ne jamais télécharger un Prisma non épinglé au lancement.
+CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node dist/main.js"]
