@@ -1,0 +1,100 @@
+# Blueprint Render — backend Marka (logo-backend)
+#
+# Déclare le service web Docker et le Key Value (Redis) dont l'API a besoin.
+# Les secrets ne sont JAMAIS écrits ici : `sync: false` signifie que Render
+# demande la valeur dans le tableau de bord au moment de créer/synchroniser
+# le Blueprint. `generateValue: true` laisse Render générer le secret.
+#
+# Attention : si un service logo-backend existe déjà sur Render (créé à la
+# main), vérifier que le nom et la région ci-dessous correspondent aux siens
+# avant de synchroniser, sinon Render créera un second service.
+services:
+  - type: web
+    name: logo-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    branch: main
+    region: frankfurt # même région que la base Neon (eu-central-1)
+    plan: free
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Base Neon : connexion DIRECTE (sans -pooler), car le démarrage lance
+      # `prisma migrate deploy` avant l'API.
+      - key: DATABASE_URL
+        sync: false
+      # Redis interne, câblé automatiquement sur le Key Value ci-dessous.
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: marka-redis
+          property: connectionString
+      # Secrets générés par Render (base64, largement plus de 32 caractères).
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_ACTION_SECRET
+        generateValue: true
+      # 64 caractères hexadécimaux exactement : generateValue donnerait du
+      # base64, refusé par la validation de l'app, donc valeur à fournir.
+      - key: TOTP_ENCRYPTION_KEY
+        sync: false
+      # URL Vercel exacte du front : c'est elle qui autorise le CORS.
+      - key: APP_URL
+        sync: false
+      # URL publique de ce service, ex. https://logo-backend.onrender.com
+      - key: API_URL
+        sync: false
+      # Front et API sur deux domaines distincts.
+      - key: REFRESH_COOKIE_SAMESITE
+        value: none
+      # Stockage des exports : mettre s3 et remplir les S3_* (bucket Neon
+      # uploads), sinon local = disque éphémère de Render, perdu à chaque
+      # redéploiement.
+      - key: STORAGE_DRIVER
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: S3_FORCE_PATH_STYLE
+        sync: false
+      # Optionnels : laisser vide désactive la fonction correspondante
+      # (e-mails, banque de photos Pexels, détourage remove.bg, Google).
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: PEXELS_API_KEY
+        sync: false
+      - key: REMOVE_BG_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      # Ne pas définir PORT : Render l'injecte et l'app le lit déjà.
+
+  # Redis pour BullMQ (files de génération et d'e-mails), l'auth et les
+  # sondes de santé. noeviction : BullMQ exige qu'aucune clé ne soit évincée.
+  - type: keyvalue
+    name: marka-redis
+    region: frankfurt
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: [] # connexions internes uniquement
+
+# Le worker (dist/worker.js, traitement des files) n'est volontairement pas
+# déclaré : les Background Workers Render sont payants. À ajouter quand le
+# budget le permet, avec les mêmes variables que le service web et
+# dockerCommand: node dist/worker.js — sans lui, les jobs restent en file.
