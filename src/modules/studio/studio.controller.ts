@@ -66,6 +66,7 @@ export class StudioController {
   /** Lot de 4 images (1 crédit, quota gratuit quotidien), produit par le worker. */
   @Post('projects/:pid/studio-images')
   @WorkspaceAccess('EDITOR')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   async generateImages(
