@@ -22,6 +22,7 @@ import { GENERATION_ATTEMPTS, GENERATION_QUEUE, GenerationJobData } from '../../
 import { CreditsService } from '../credits/credits.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { GenerationRunnerService } from './generation-runner.service';
+import { JobEventsService } from './job-events.service';
 
 export interface EnqueueParams {
   workspaceId: string;
@@ -49,6 +50,7 @@ export class JobsService implements OnModuleInit {
     private readonly notifications: NotificationsService,
     private readonly config: ConfigService,
     private readonly moduleRef: ModuleRef,
+    private readonly events: JobEventsService,
   ) {}
 
   /**
@@ -263,11 +265,21 @@ export class JobsService implements OnModuleInit {
     if (Array.isArray(record.images)) {
       const images = await Promise.all(
         (record.images as { assetId: string; storageKey: string; width: number; height: number }[]).map(
-          async ({ assetId, storageKey, width, height }) => {
-            const exists = await this.prisma.asset.count({ where: { id: assetId } });
-            return exists
-              ? { url: await this.storage.signedUrl(storageKey, { inline: true }), width, height }
-              : null;
+          async ({ assetId, storageKey, width, height }, index) => {
+            const asset = await this.prisma.asset.findUnique({
+              where: { id: assetId },
+              select: { name: true },
+            });
+            if (!asset) return null;
+            // Deux URL signées : affichage dans la page, et téléchargement
+            // direct (pièce jointe) pour garder l'image sans passer par le Studio.
+            const [url, downloadUrl] = await Promise.all([
+              this.storage.signedUrl(storageKey, { inline: true }),
+              this.storage.signedUrl(storageKey, {
+                fileName: asset.name.startsWith('marka-') ? asset.name : `marka-${asset.name || `image-${index + 1}.png`}`,
+              }),
+            ]);
+            return { url, downloadUrl, width, height };
           },
         ),
       );
@@ -282,6 +294,67 @@ export class JobsService implements OnModuleInit {
     if (!asset) return { ...rest, expired: true };
     const downloadUrl = await this.storage.signedUrl(storageKey, { fileName: asset.name });
     return { ...rest, downloadUrl };
+  }
+
+  /**
+   * Historique des images générées d'un projet (les plus récentes d'abord) :
+   * sans lui, les propositions disparaissaient au rechargement de la page.
+   * Borné à 8 lots ; les images ne sont signées que pour qui peut télécharger.
+   */
+  async recentImages(projectId: string, { canDownload = true }: { canDownload?: boolean } = {}) {
+    const jobs = await this.prisma.generationJob.findMany({
+      where: { projectId, kind: JobKind.STUDIO_IMAGES, status: JobStatus.SUCCEEDED },
+      orderBy: { createdAt: 'desc' },
+      take: 8,
+      select: { id: true, input: true, result: true, provider: true, createdAt: true },
+    });
+    return Promise.all(
+      jobs.map(async (job) => {
+        const input = job.input as { prompt?: unknown } | null;
+        const result = canDownload
+          ? ((await this.publicResult(job.result)) as { images?: unknown } | null)
+          : null;
+        return {
+          id: job.id,
+          prompt: typeof input?.prompt === 'string' ? input.prompt : '',
+          provider: job.provider,
+          createdAt: job.createdAt,
+          images: Array.isArray(result?.images) ? result.images : [],
+        };
+      }),
+    );
+  }
+
+  /**
+   * Annule une tâche encore en file : passage atomique QUEUED → CANCELED et
+   * remboursement dans la même transaction. Une tâche déjà prise en charge
+   * (RUNNING) n'est pas interrompue : son exécution a pu engager le quota du
+   * fournisseur, l'annuler créerait un remboursement sans arrêt réel.
+   * Répéter l'annulation d'une tâche déjà annulée est sans effet.
+   */
+  async cancel(jobId: string): Promise<{ id: string; status: JobStatus }> {
+    const canceled = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.generationJob.updateMany({
+        where: { id: jobId, status: JobStatus.QUEUED },
+        data: { status: JobStatus.CANCELED, finishedAt: new Date() },
+      });
+      if (updated.count > 0) await this.credits.refundJob(tx, jobId);
+      return updated.count > 0;
+    });
+    if (canceled) {
+      await this.events.publish({ jobId, status: JobStatus.CANCELED });
+      return { id: jobId, status: JobStatus.CANCELED };
+    }
+    const job = await this.prisma.generationJob.findUniqueOrThrow({
+      where: { id: jobId },
+      select: { status: true },
+    });
+    if (job.status === JobStatus.CANCELED) return { id: jobId, status: job.status };
+    throw new ConflictException(
+      job.status === JobStatus.RUNNING
+        ? 'La génération est déjà en cours, elle ne peut plus être annulée'
+        : 'Cette génération est déjà terminée',
+    );
   }
 
   isTerminal(status: JobStatus) {

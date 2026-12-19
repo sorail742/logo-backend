@@ -6,6 +6,9 @@ import { Public } from '../../common/decorators';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { REDIS } from '../../common/redis/redis.module';
 
+/** Délai maximal d'une sonde de disponibilité. */
+const PROBE_TIMEOUT_MS = 3_000;
+
 /** Sondes pour l'hébergeur (§11.3). */
 @ApiTags('health')
 @Public()
@@ -36,11 +39,23 @@ export class HealthController {
 
   private async probe(key: string, fn: () => Promise<unknown>) {
     const check = this.indicator.check(key);
+    // Borne chaque sonde : une dépendance injoignable ne doit pas faire
+    // pendre /ready (observé : 60 s quand Redis était injoignable).
+    // Le détail de l'erreur reste interne : la sonde est publique, elle
+    // ne doit exposer ni hôte ni message d'infrastructure.
+    let timer: NodeJS.Timeout | undefined;
     try {
-      await fn();
+      await Promise.race([
+        fn(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('probe timeout')), PROBE_TIMEOUT_MS);
+        }),
+      ]);
       return check.up();
-    } catch (err) {
-      return check.down({ message: String(err) });
+    } catch {
+      return check.down({ message: 'unreachable' });
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

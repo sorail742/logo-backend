@@ -40,6 +40,7 @@ export class NamesController {
   ) {}
 
   @Post('projects/:pid/names/generate')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // génération IA : protège le quota du fournisseur
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiHeader({ name: 'Idempotency-Key', required: true })

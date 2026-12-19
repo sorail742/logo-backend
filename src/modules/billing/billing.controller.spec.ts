@@ -1,0 +1,41 @@
+import { JobKind, JobStatus } from '@prisma/client';
+import { BillingController } from './billing.controller';
+
+/**
+ * Le solde expose aussi les générations gratuites restantes du jour,
+ * comptées comme le débit (0 crédit, non échouées, depuis minuit UTC),
+ * pour que le front les affiche avant la génération.
+ */
+describe('BillingController.credits', () => {
+  it('renvoie le reste gratuit du jour par type de génération', async () => {
+    const groupBy = jest.fn().mockResolvedValue([
+      { kind: JobKind.STUDIO_IMAGES, _count: { _all: 1 } },
+      { kind: JobKind.NAMES, _count: { _all: 5 } },
+    ]);
+    const controller = new BillingController({
+      workspace: {
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValue({ creditBalance: 7, subscription: null }),
+      },
+      generationJob: { groupBy },
+    } as never);
+
+    const result = await controller.credits('ws-1');
+
+    expect(result.balance).toBe(7);
+    expect(result.freeToday.STUDIO_IMAGES).toEqual({ quota: 2, used: 1, remaining: 1 });
+    // Jamais de reste négatif, même si le comptage dépasse le quota.
+    expect(result.freeToday.NAMES).toEqual({ quota: 3, used: 5, remaining: 0 });
+    expect(result.freeToday.LOGOS).toEqual({ quota: 1, used: 0, remaining: 1 });
+    expect(groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          costCredits: 0,
+          status: { not: JobStatus.FAILED },
+          project: { workspaceId: 'ws-1' },
+        }),
+      }),
+    );
+  });
+});
