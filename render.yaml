@@ -85,6 +85,11 @@ services:
         sync: false
       - key: GROQ_MODEL
         value: openai/gpt-oss-120b
+      # Images du Studio via Cloudflare Workers AI (quota gratuit quotidien).
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
       - key: PEXELS_API_KEY
         sync: false
       - key: REMOVE_BG_API_KEY
