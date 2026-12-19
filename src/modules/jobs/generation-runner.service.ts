@@ -73,10 +73,11 @@ export class GenerationRunnerService {
       if (options.failOnError !== false) await this.fail(jobId, err as Error);
       throw err;
     }
-    await this.prisma.generationJob.update({
-      where: { id: jobId },
+    const done = await this.prisma.generationJob.updateMany({
+      where: { id: jobId, status: JobStatus.RUNNING },
       data: { status: JobStatus.SUCCEEDED, finishedAt: new Date() },
     });
+    if (done.count === 0) return false;
     await this.events.publish({ jobId, status: JobStatus.SUCCEEDED });
     await this.notifyReady(record);
     return true;
@@ -87,7 +88,7 @@ export class GenerationRunnerService {
     this.logger.warn(`Tâche ${jobId} en échec : ${err.message}`);
     const failed = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.generationJob.updateMany({
-        where: { id: jobId, status: { notIn: [JobStatus.FAILED, JobStatus.SUCCEEDED] } },
+        where: { id: jobId, status: { notIn: [JobStatus.FAILED, JobStatus.SUCCEEDED, JobStatus.CANCELED] } },
         data: { status: JobStatus.FAILED, finishedAt: new Date(), error: err.message.slice(0, 500) },
       });
       if (updated.count > 0) await this.credits.refundJob(tx, jobId);

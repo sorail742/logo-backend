@@ -11,6 +11,7 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { AuthUser, WorkspaceContext } from '../../common/auth-user';
 import { CurrentUser, CurrentWorkspace, WorkspaceAccess } from '../../common/decorators';
 import { AuditService } from '../audit/audit.service';
@@ -29,6 +30,7 @@ export class SlogansController {
   ) {}
 
   @Post('projects/:pid/slogans/generate')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // génération IA : protège le quota du fournisseur
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiHeader({ name: 'Idempotency-Key', required: true })

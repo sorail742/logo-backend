@@ -3,6 +3,8 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { cursorArgs, CursorPaginationDto, toPage } from '../../common/dto/pagination.dto';
 import { Public, WorkspaceAccess } from '../../common/decorators';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { JobKind, JobStatus } from '@prisma/client';
+import { FREE_DAILY_QUOTAS } from '../../shared/credit-costs';
 import { activePlanCode } from './plan-features';
 
 /**
@@ -37,11 +39,37 @@ export class BillingController {
         subscription: { include: { plan: { select: { code: true, name: true } } } },
       },
     });
+    // Générations gratuites du jour, comptées comme dans JobsService.resolveCost
+    // (tâches à 0 crédit non échouées depuis minuit UTC) pour afficher le reste
+    // avant de générer, plutôt que de découvrir le quota sur une erreur.
+    const startOfDay = new Date();
+    startOfDay.setUTCHours(0, 0, 0, 0);
+    const kinds = Object.keys(FREE_DAILY_QUOTAS) as JobKind[];
+    const used = await this.prisma.generationJob.groupBy({
+      by: ['kind'],
+      where: {
+        kind: { in: kinds },
+        costCredits: 0,
+        createdAt: { gte: startOfDay },
+        status: { not: JobStatus.FAILED },
+        project: { workspaceId: wid },
+      },
+      _count: { _all: true },
+    });
+    const usedByKind = new Map(used.map((r) => [r.kind, r._count._all]));
+    const freeToday = Object.fromEntries(
+      kinds.map((kind) => {
+        const quota = FREE_DAILY_QUOTAS[kind] ?? 0;
+        const count = usedByKind.get(kind) ?? 0;
+        return [kind, { quota, used: count, remaining: Math.max(0, quota - count) }];
+      }),
+    );
     return {
       balance: ws.creditBalance,
       planCode: activePlanCode(ws.subscription),
       renewsAt: ws.subscription?.currentPeriodEnd ?? null,
       subscription: ws.subscription,
+      freeToday,
     };
   }
 

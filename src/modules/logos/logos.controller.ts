@@ -12,6 +12,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
 import type { AuthUser, WorkspaceContext } from '../../common/auth-user';
 import { CurrentUser, CurrentWorkspace, WorkspaceAccess } from '../../common/decorators';
@@ -39,6 +40,7 @@ export class LogosController {
   ) {}
 
   @Post('projects/:pid/logos/generate')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // génération IA : protège le quota du fournisseur
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiHeader({ name: 'Idempotency-Key', required: true })

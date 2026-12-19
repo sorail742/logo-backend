@@ -177,5 +177,6 @@ describe('rendu serveur des créations du Studio', () => {
     expect(pageNeedsRaster(shadowed.pages[0])).toBe(true);
     const pdf = await designToPdf(shadowed, { title: 'Post' });
     expect(pdf.toString('latin1')).toContain('/Subtype /Image');
-  });
+    // Tramage 300 dpi : plus lent que le délai Jest par défaut (5 s).
+  }, 15_000);
 });

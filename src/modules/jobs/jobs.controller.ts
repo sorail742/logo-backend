@@ -1,5 +1,6 @@
-import { Controller, Get, MessageEvent, Param, ParseUUIDPipe, Sse } from '@nestjs/common';
+import { Controller, Get, MessageEvent, Param, ParseUUIDPipe, Post, Sse } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import {
   concat,
   defer,
@@ -20,17 +21,36 @@ import { JobsService } from './jobs.service';
 
 @ApiTags('jobs')
 @ApiBearerAuth()
-@Controller('jobs')
+@Controller()
 export class JobsController {
   constructor(
     private readonly jobs: JobsService,
     private readonly events: JobEventsService,
   ) {}
 
-  @Get(':jid')
+  // Lecture d'état sondée pendant les générations (toutes les 1 à 2 s) :
+  // le plafond global de 60/min la couperait en pleine génération.
+  @Get('jobs/:jid')
+  @Throttle({ default: { limit: 240, ttl: 60_000 } })
   @WorkspaceAccess('VIEWER')
   get(@Param('jid', ParseUUIDPipe) jid: string, @CurrentWorkspace() ws: WorkspaceContext) {
     return this.jobs.get(jid, { canDownload: ws.canDownload });
+  }
+
+  /** Images générées récemment dans ce projet, pour les retrouver après un rechargement. */
+  @Get('projects/:pid/jobs/recent-images')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @WorkspaceAccess('VIEWER')
+  recentImages(@Param('pid', ParseUUIDPipe) pid: string, @CurrentWorkspace() ws: WorkspaceContext) {
+    return this.jobs.recentImages(pid, { canDownload: ws.canDownload });
+  }
+
+  /** Annulation d'une génération encore en file (remboursement automatique). */
+  @Post('jobs/:jid/cancel')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @WorkspaceAccess('EDITOR')
+  cancel(@Param('jid', ParseUUIDPipe) jid: string) {
+    return this.jobs.cancel(jid);
   }
 
   /**
@@ -38,7 +58,7 @@ export class JobsController {
    * terminer entre la lecture de son état et l'abonnement Redis : l'état est donc aussi relu
    * toutes les 2 s, pour ne jamais manquer la fin.
    */
-  @Sse(':jid/events')
+  @Sse('jobs/:jid/events')
   @WorkspaceAccess('VIEWER')
   events$(@Param('jid', ParseUUIDPipe) jid: string): Observable<MessageEvent> {
     const read = () =>
