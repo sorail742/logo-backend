@@ -28,6 +28,8 @@ export class GroqAiProvider extends AiProvider {
   private readonly logger = new Logger(GroqAiProvider.name);
   private readonly apiKey: string | undefined;
   private readonly model: string;
+  private readonly cfAccountId: string | undefined;
+  private readonly cfApiToken: string | undefined;
 
   constructor(
     config: ConfigService,
@@ -36,6 +38,8 @@ export class GroqAiProvider extends AiProvider {
     super();
     this.apiKey = config.get<string>('GROQ_API_KEY') || undefined;
     this.model = config.get<string>('GROQ_MODEL') || 'openai/gpt-oss-120b';
+    this.cfAccountId = config.get<string>('CLOUDFLARE_ACCOUNT_ID') || undefined;
+    this.cfApiToken = config.get<string>('CLOUDFLARE_API_TOKEN') || undefined;
   }
 
   async generateNames(input: NameGenerationInput): Promise<AiCallResult> {
@@ -75,9 +79,59 @@ export class GroqAiProvider extends AiProvider {
     return this.fallback.composeLogos(input);
   }
 
-  /** Groq ne génère pas d'images : repli démonstration. */
-  generateImages(input: ImageGenerationInput): Promise<AiImagesResult> {
-    return this.fallback.generateImages(input);
+  /**
+   * Images du Studio via Cloudflare Workers AI (FLUX.1 schnell, quota
+   * gratuit quotidien). Sans clés ou quota épuisé : repli démonstration.
+   * Le modèle produit du carré 1024×1024 ; style et palette passent dans
+   * le prompt, la description reste une donnée (§14.1).
+   */
+  async generateImages(input: ImageGenerationInput): Promise<AiImagesResult> {
+    if (!this.cfAccountId || !this.cfApiToken) {
+      this.logger.warn('Clés Cloudflare absentes : images en démonstration');
+      return this.fallback.generateImages(input);
+    }
+    const style = input.style === 'auto' ? '' : `, style ${input.style}`;
+    const prompt =
+      `${input.prompt}${style}, couleurs dominantes ${input.palette.join(' ')}, ` +
+      'sans texte, haute qualité';
+    try {
+      const images: AiImagesResult['images'] = [];
+      for (let i = 0; i < input.count; i++) {
+        const res = await fetch(
+          `https://api.cloudflare.com/client/v4/accounts/${this.cfAccountId}` +
+            '/ai/run/@cf/black-forest-labs/flux-1-schnell',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${this.cfApiToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ prompt, steps: 4, seed: Date.now() % 1_000_000 + i }),
+            signal: AbortSignal.timeout(60_000),
+          },
+        );
+        if (!res.ok) throw new Error(`Cloudflare HTTP ${res.status}`);
+        const data = (await res.json()) as { result?: { image?: string } };
+        if (!data.result?.image) throw new Error('Cloudflare : réponse sans image');
+        images.push({
+          data: Buffer.from(data.result.image, 'base64'),
+          width: 1024,
+          height: 1024,
+        });
+      }
+      return {
+        images,
+        provider: 'cloudflare-flux',
+        promptVersion: 'flux-1-schnell-1',
+        costUsdMicros: 0,
+        demo: false,
+      };
+    } catch (err) {
+      this.logger.warn(
+        `Cloudflare indisponible (${err instanceof Error ? err.message : 'erreur'}) : repli démonstration`,
+      );
+      return this.fallback.generateImages(input);
+    }
   }
 
   private async chat(

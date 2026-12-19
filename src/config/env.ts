@@ -33,6 +33,18 @@ const envSchema = z.object({
     .optional()
     .transform((v) => v || undefined),
   GROQ_MODEL: z.string().trim().min(1).default('openai/gpt-oss-120b'),
+  // Cloudflare Workers AI (images du Studio, FLUX.1 schnell, quota gratuit
+  // quotidien) : sans clés, repli sur les visuels de démonstration.
+  CLOUDFLARE_ACCOUNT_ID: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || undefined),
+  CLOUDFLARE_API_TOKEN: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || undefined),
 
   // Banque de photos du Studio (Pexels) : désactivée sans clé.
   PEXELS_API_KEY: z
