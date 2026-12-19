@@ -6,7 +6,11 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
+  OnModuleInit,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ModuleRef } from '@nestjs/core';
 import { JobKind, JobStatus, LedgerReason, Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
@@ -17,6 +21,7 @@ import { FREE_DAILY_QUOTAS } from '../../shared/credit-costs';
 import { GENERATION_ATTEMPTS, GENERATION_QUEUE, GenerationJobData } from '../../shared/queues';
 import { CreditsService } from '../credits/credits.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import type { GenerationRunnerService } from './generation-runner.service';
 
 export interface EnqueueParams {
   workspaceId: string;
@@ -32,7 +37,9 @@ const IDEMPOTENCY_TTL_S = 24 * 3600;
 const TERMINAL = new Set<JobStatus>([JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELED]);
 
 @Injectable()
-export class JobsService {
+export class JobsService implements OnModuleInit {
+  private readonly logger = new Logger(JobsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly credits: CreditsService,
@@ -40,6 +47,8 @@ export class JobsService {
     @Inject(REDIS) private readonly redis: Redis,
     private readonly storage: StorageService,
     private readonly notifications: NotificationsService,
+    private readonly config: ConfigService,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   /**
@@ -97,6 +106,7 @@ export class JobsService {
         },
       );
       await this.redis.set(redisKey, job.id, 'EX', IDEMPOTENCY_TTL_S);
+      this.runInline(job.id);
       if (job.costCredits > 0) {
         const { creditBalance } = await this.credits.balance(p.workspaceId);
         await this.notifications.creditsDebited(
@@ -110,6 +120,79 @@ export class JobsService {
       await this.redis.del(redisKey);
       throw err;
     }
+  }
+
+  /**
+   * Au démarrage en mode intégré, reprendre les tâches restées QUEUED
+   * (créées avant l'activation du mode intégré, ou pendant un redéploiement
+   * avant leur prise en charge). Sans cela, elles resteraient en attente
+   * pour toujours, crédits déjà débités. La prise en charge atomique du
+   * runner (QUEUED → RUNNING) évite tout doublon avec un worker éventuel.
+   * Les tâches RUNNING ne sont pas reprises : leur exécution a pu produire
+   * des effets partiels, les relancer risquerait des doublons.
+   */
+  onModuleInit() {
+    if (this.config.get<boolean>('JOBS_INLINE') === false) return;
+    setImmediate(() => {
+      void this.recoverQueuedJobs().catch((err: Error) => {
+        this.logger.warn(`Reprise des tâches en file impossible : ${err.message}`);
+      });
+    });
+  }
+
+  /** Exécute, une à une, les plus anciennes tâches encore en file. Renvoie leur nombre. */
+  async recoverQueuedJobs(limit = 20): Promise<number> {
+    if (this.config.get<boolean>('JOBS_INLINE') === false) return 0;
+    const queued = await this.prisma.generationJob.findMany({
+      where: { status: JobStatus.QUEUED },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+      select: { id: true },
+    });
+    if (queued.length === 0) return 0;
+    const runner = this.getRunner();
+    if (!runner) return 0;
+    this.logger.log(`Reprise de ${queued.length} tâche(s) restée(s) en file (mode intégré)`);
+    for (const { id } of queued) {
+      try {
+        await runner.processById(id);
+      } catch (err) {
+        // processById a déjà marqué l'échec et remboursé ; continuer les suivantes.
+        this.logger.warn(`Tâche ${id} (reprise) : ${(err as Error).message}`);
+      }
+    }
+    return queued.length;
+  }
+
+  private getRunner(): GenerationRunnerService | null {
+    try {
+      // Import paresseux : un import statique créerait un cycle avec les
+      // modules générateurs qui dépendent eux-mêmes de JobsService.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { GenerationRunnerService } = require('./generation-runner.service') as {
+        GenerationRunnerService: new (...args: never[]) => GenerationRunnerService;
+      };
+      return this.moduleRef.get(GenerationRunnerService, { strict: false });
+    } catch (err) {
+      this.logger.warn(`Mode intégré indisponible : ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  /**
+   * Mode intégré (défaut) : l'API exécute la tâche elle-même, sans worker
+   * séparé. La tâche reste aussi en file BullMQ ; la prise en charge
+   * atomique évite tout doublon si un worker tourne en parallèle.
+   */
+  private runInline(jobId: string) {
+    if (this.config.get<boolean>('JOBS_INLINE') === false) return;
+    setImmediate(() => {
+      const runner = this.getRunner();
+      if (!runner) return;
+      runner.processById(jobId).catch((err: Error) => {
+        this.logger.warn(`Tâche ${jobId} (mode intégré) : ${err.message}`);
+      });
+    });
   }
 
   /** Coût à débiter : le prix plein si le solde suffit, 0 si le quota quotidien gratuit le couvre. */
@@ -156,6 +239,7 @@ export class JobsService {
         kind: true,
         status: true,
         costCredits: true,
+        provider: true,
         error: true,
         result: true,
         createdAt: true,

@@ -24,6 +24,13 @@ const envSchema = z.object({
   SMTP_PASSWORD: z.string().optional(),
   MAIL_FROM: z.string().default('Plateforme <no-reply@example.com>'),
 
+  // Exécution des générations dans le processus API (sans worker séparé).
+  // Mettre false uniquement si un worker BullMQ dédié tourne.
+  JOBS_INLINE: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+
   AI_PROVIDER: z.enum(['mock', 'groq']).default('mock'),
   // Groq (noms et slogans) : clé gratuite sur https://console.groq.com/keys
   // Sans clé, repli automatique sur le fournisseur de démonstration.
