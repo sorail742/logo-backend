@@ -1,6 +1,8 @@
 import {
   BadRequestException,
+  Body,
   Controller,
+  Delete,
   Get,
   MessageEvent,
   Param,
@@ -87,6 +89,32 @@ export class JobsController {
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(data);
+  }
+
+  /** Suppression d'une image générée du projet (historique du main IA). */
+  @Delete('projects/:pid/jobs/images/:assetId')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @WorkspaceAccess('EDITOR')
+  deleteImage(
+    @Param('pid', ParseUUIDPipe) pid: string,
+    @Param('assetId', ParseUUIDPipe) assetId: string,
+  ) {
+    return this.jobs.deleteImage(pid, assetId);
+  }
+
+  /** Favori d'une image générée : étoile persistée, retrouvée dans l'historique. */
+  @Post('projects/:pid/jobs/images/:assetId/favorite')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @WorkspaceAccess('EDITOR')
+  setFavorite(
+    @Param('pid', ParseUUIDPipe) pid: string,
+    @Param('assetId', ParseUUIDPipe) assetId: string,
+    @Body() body: { favorite?: unknown },
+  ) {
+    if (typeof body?.favorite !== 'boolean') {
+      throw new BadRequestException('favorite doit être un booléen');
+    }
+    return this.jobs.setFavorite(pid, assetId, body.favorite);
   }
 
   /** Annulation d'une génération encore en file (remboursement automatique). */

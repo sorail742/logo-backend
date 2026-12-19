@@ -271,7 +271,7 @@ export class JobsService implements OnModuleInit {
           async ({ assetId, storageKey, width, height }, index) => {
             const asset = await this.prisma.asset.findUnique({
               where: { id: assetId },
-              select: { name: true },
+              select: { name: true, tags: true },
             });
             if (!asset) return null;
             // Deux URL signées : affichage dans la page, et téléchargement
@@ -285,7 +285,7 @@ export class JobsService implements OnModuleInit {
             // assetId : référence sûre pour récupérer les octets via l'API
             // authentifiée (le fetch navigateur d'une URL signée S3 est
             // bloqué par CORS, l'image ne se posait pas dans le Studio).
-            return { assetId, url, downloadUrl, width, height };
+            return { assetId, url, downloadUrl, width, height, favorite: asset.tags.includes('favorite') };
           },
         ),
       );
@@ -386,6 +386,52 @@ export class JobsService implements OnModuleInit {
    */
   async imageContent(projectId: string, assetId: string, { canDownload }: { canDownload: boolean }) {
     if (!canDownload) throw new ForbiddenException('Téléchargement non autorisé');
+    const asset = await this.findProjectImage(projectId, assetId);
+    const data = await this.storage.get(asset.storageKey);
+    return { data, contentType: asset.mimeType || 'image/png', name: asset.name };
+  }
+
+  /**
+   * Supprime une image générée du projet (historique et propositions) :
+   * l'asset disparaît d'abord, donc plus aucun lien signé ne la sert, puis
+   * l'objet de stockage est retiré au mieux (un échec laisse un orphelin
+   * invisible, jamais une image cassée affichée). Même vérification
+   * d'appartenance que la lecture des octets ; sinon 404 sans détail.
+   */
+  async deleteImage(projectId: string, assetId: string): Promise<{ id: string; deleted: true }> {
+    const asset = await this.findProjectImage(projectId, assetId);
+    await this.prisma.asset.delete({ where: { id: assetId } });
+    try {
+      await this.storage.delete(asset.storageKey);
+    } catch (error) {
+      this.logger.warn(`Objet de stockage non supprimé pour l'image ${assetId} : ${String(error)}`);
+    }
+    return { id: assetId, deleted: true };
+  }
+
+  /**
+   * Marque ou démarque une image générée comme favorite (étiquette sur
+   * l'asset, aucune migration) : on retrouve ses meilleures propositions
+   * dans l'historique. Même vérification d'appartenance que la lecture ;
+   * sinon 404 sans détail. Idempotent.
+   */
+  async setFavorite(
+    projectId: string,
+    assetId: string,
+    favorite: boolean,
+  ): Promise<{ id: string; favorite: boolean }> {
+    const asset = await this.findProjectImage(projectId, assetId);
+    const tags = favorite
+      ? [...new Set([...asset.tags, 'favorite'])]
+      : asset.tags.filter((tag) => tag !== 'favorite');
+    if (tags.length !== asset.tags.length) {
+      await this.prisma.asset.update({ where: { id: assetId }, data: { tags } });
+    }
+    return { id: assetId, favorite };
+  }
+
+  /** Asset seulement s'il est une image générée de ce projet, sinon 404 sans détail. */
+  private async findProjectImage(projectId: string, assetId: string) {
     const asset = await this.prisma.asset.findUnique({
       where: { id: assetId },
       select: { kind: true, name: true, storageKey: true, mimeType: true, tags: true },
@@ -397,8 +443,7 @@ export class JobsService implements OnModuleInit {
       asset.storageKey.startsWith('studio-images/') &&
       asset.storageKey.includes(`/${projectId}/`);
     if (!belongs) throw new NotFoundException('Image introuvable');
-    const data = await this.storage.get(asset.storageKey);
-    return { data, contentType: asset.mimeType || 'image/png', name: asset.name };
+    return asset;
   }
 
   isTerminal(status: JobStatus) {

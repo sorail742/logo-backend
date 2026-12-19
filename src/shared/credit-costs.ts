@@ -27,7 +27,7 @@ export const CREDIT_COSTS = {
 export const FREE_DAILY_QUOTAS: Partial<Record<JobKind, number>> = {
   NAMES: 3,
   LOGOS: 1,
-  STUDIO_IMAGES: 2,
+  STUDIO_IMAGES: 10,
 };
 
 /** Essais sans compte par IP et par jour (§3, §13.4). */

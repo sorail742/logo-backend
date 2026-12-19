@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { Controller, Get, Header, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { cursorArgs, CursorPaginationDto, toPage } from '../../common/dto/pagination.dto';
 import { Public, WorkspaceAccess } from '../../common/decorators';
@@ -30,6 +30,7 @@ export class BillingController {
   @ApiBearerAuth()
   /** Solde et offre : visibles par tout membre (un éditeur consomme des crédits) ; le grand livre reste au propriétaire. */
   @Get('workspaces/:wid/credits')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   async credits(@Param('wid', ParseUUIDPipe) wid: string) {
     const ws = await this.prisma.workspace.findUniqueOrThrow({
