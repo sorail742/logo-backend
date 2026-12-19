@@ -182,7 +182,7 @@ describe('JobsService.get — téléchargement des images générées', () => {
         asset: {
           findUnique: jest
             .fn()
-            .mockResolvedValueOnce({ name: 'image-1.png' })
+            .mockResolvedValueOnce({ name: 'image-1.png', tags: ['favorite'] })
             .mockResolvedValueOnce(null),
         },
       } as never,
@@ -193,7 +193,7 @@ describe('JobsService.get — téléchargement des images générées', () => {
     const job = await service.get('job-1');
     const result = job.result as { images: unknown[]; expired: boolean };
     expect(result.images).toEqual([
-      { assetId: 'a1', url: 'inline:k/image-1.png', downloadUrl: 'attachment:k/image-1.png:marka-image-1.png', width: 10, height: 10 },
+      { assetId: 'a1', url: 'inline:k/image-1.png', downloadUrl: 'attachment:k/image-1.png:marka-image-1.png', width: 10, height: 10, favorite: true },
     ]);
     expect(result.expired).toBe(true);
   });
@@ -256,5 +256,90 @@ describe('JobsService.imageContent — octets via API authentifiée (anti feuill
     await expect(
       make({ ...asset, storageKey: 'kits/ws-1/charte.pdf' }).imageContent('projet-1', 'a1', { canDownload: true }),
     ).rejects.toThrow('Image introuvable');
+  });
+});
+
+describe('JobsService.deleteImage — suppression d’une image générée', () => {
+  const asset = {
+    kind: 'GENERATED',
+    name: 'image-1.png',
+    storageKey: 'studio-images/ws-1/projet-1/job-1/image-1.png',
+    mimeType: 'image/png',
+    tags: ['project:projet-1', 'job:job-1'],
+  };
+  const make = (found: unknown, del = jest.fn().mockResolvedValue(undefined)) => {
+    const assetDelete = jest.fn().mockResolvedValue({});
+    const service = new JobsService(
+      { asset: { findUnique: jest.fn().mockResolvedValue(found), delete: assetDelete } } as never,
+      {} as never, {} as never, {} as never,
+      { delete: del } as never,
+      {} as never, { get: () => true } as never, {} as never, {} as never,
+    );
+    return { service, assetDelete };
+  };
+
+  it('supprime l’asset puis l’objet de stockage de l’image du projet', async () => {
+    const del = jest.fn().mockResolvedValue(undefined);
+    const { service, assetDelete } = make(asset, del);
+    await expect(service.deleteImage('projet-1', 'a1')).resolves.toEqual({ id: 'a1', deleted: true });
+    expect(assetDelete).toHaveBeenCalledWith({ where: { id: 'a1' } });
+    expect(del).toHaveBeenCalledWith(asset.storageKey);
+  });
+
+  it('404 sans rien supprimer pour un autre projet ou un asset inexistant', async () => {
+    const del = jest.fn();
+    const other = make(asset, del);
+    await expect(other.service.deleteImage('autre-projet', 'a1')).rejects.toThrow('Image introuvable');
+    expect(other.assetDelete).not.toHaveBeenCalled();
+    const missing = make(null, del);
+    await expect(missing.service.deleteImage('projet-1', 'a1')).rejects.toThrow('Image introuvable');
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it('un échec du stockage ne ressuscite pas l’image déjà retirée', async () => {
+    const del = jest.fn().mockRejectedValue(new Error('stockage injoignable'));
+    const { service, assetDelete } = make(asset, del);
+    await expect(service.deleteImage('projet-1', 'a1')).resolves.toEqual({ id: 'a1', deleted: true });
+    expect(assetDelete).toHaveBeenCalled();
+  });
+});
+
+describe('JobsService.setFavorite — étoile persistée sur une image générée', () => {
+  const asset = {
+    kind: 'GENERATED',
+    name: 'image-1.png',
+    storageKey: 'studio-images/ws-1/projet-1/job-1/image-1.png',
+    mimeType: 'image/png',
+    tags: ['project:projet-1', 'job:job-1'],
+  };
+  const make = (found: unknown) => {
+    const update = jest.fn().mockResolvedValue({});
+    const service = new JobsService(
+      { asset: { findUnique: jest.fn().mockResolvedValue(found), update } } as never,
+      {} as never, {} as never, {} as never, {} as never,
+      {} as never, { get: () => true } as never, {} as never, {} as never,
+    );
+    return { service, update };
+  };
+
+  it('ajoute puis retire l’étiquette favorite, sans toucher aux autres', async () => {
+    const on = make(asset);
+    await expect(on.service.setFavorite('projet-1', 'a1', true)).resolves.toEqual({ id: 'a1', favorite: true });
+    expect(on.update).toHaveBeenCalledWith({
+      where: { id: 'a1' },
+      data: { tags: ['project:projet-1', 'job:job-1', 'favorite'] },
+    });
+    const off = make({ ...asset, tags: [...asset.tags, 'favorite'] });
+    await expect(off.service.setFavorite('projet-1', 'a1', false)).resolves.toEqual({ id: 'a1', favorite: false });
+    expect(off.update).toHaveBeenCalledWith({ where: { id: 'a1' }, data: { tags: asset.tags } });
+  });
+
+  it('idempotent et 404 sans écriture pour un autre projet', async () => {
+    const already = make({ ...asset, tags: [...asset.tags, 'favorite'] });
+    await already.service.setFavorite('projet-1', 'a1', true);
+    expect(already.update).not.toHaveBeenCalled();
+    const other = make(asset);
+    await expect(other.service.setFavorite('autre-projet', 'a1', true)).rejects.toThrow('Image introuvable');
+    expect(other.update).not.toHaveBeenCalled();
   });
 });

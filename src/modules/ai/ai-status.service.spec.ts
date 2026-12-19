@@ -63,4 +63,12 @@ describe('AiStatusService', () => {
     expect(reflector.get('isPublic', AiController)).toBeUndefined();
     expect(reflector.get('isPublic', AiController.prototype.status)).toBeUndefined();
   });
+
+  it('réponse jamais mise en cache : Cache-Control private, no-store', () => {
+    const headers = Reflect.getMetadata('__headers__', AiController.prototype.status) as {
+      name: string;
+      value: string;
+    }[];
+    expect(headers).toContainEqual({ name: 'Cache-Control', value: 'private, no-store' });
+  });
 });

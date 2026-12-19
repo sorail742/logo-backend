@@ -24,7 +24,7 @@ describe('BillingController.credits', () => {
     const result = await controller.credits('ws-1');
 
     expect(result.balance).toBe(7);
-    expect(result.freeToday.STUDIO_IMAGES).toEqual({ quota: 2, used: 1, remaining: 1 });
+    expect(result.freeToday.STUDIO_IMAGES).toEqual({ quota: 10, used: 1, remaining: 9 });
     // Jamais de reste négatif, même si le comptage dépasse le quota.
     expect(result.freeToday.NAMES).toEqual({ quota: 3, used: 5, remaining: 0 });
     expect(result.freeToday.LOGOS).toEqual({ quota: 1, used: 0, remaining: 1 });
