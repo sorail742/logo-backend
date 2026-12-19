@@ -6,6 +6,9 @@ import type {
   NameGenerationInput,
   SloganGenerationInput,
 } from '../../../shared/ai-schemas';
+import { FONTS } from '../../../render/fonts';
+import { ICONS } from '../../../render/icons';
+import { ICON_FRAMES, LOGO_LAYOUTS } from '../../../render/logo-spec';
 import { AiCallResult, AiImagesResult, AiProvider } from '../ai-provider';
 import { MockAiProvider } from './mock.provider';
 
@@ -74,9 +77,38 @@ export class GroqAiProvider extends AiProvider {
     return this.chat(system, input, () => this.fallback.generateSlogans(input));
   }
 
-  /** Groq ne compose pas de logos : repli démonstration. */
-  composeLogos(input: LogoGenerationInput): Promise<AiCallResult> {
-    return this.fallback.composeLogos(input);
+  /**
+   * Composition de logos par Groq (texte) : choix d'icône, police, palette
+   * et disposition dans les catalogues réels de Marka. Toute proposition
+   * hors catalogue est écartée ; s'il n'en reste aucune, repli démonstration.
+   */
+  async composeLogos(input: LogoGenerationInput): Promise<AiCallResult> {
+    const icons = ICONS.map((i) => `${i.id} (${i.tags.join(', ')})`).join(' ; ');
+    const fonts = FONTS.map((f) => f.id).join(', ');
+    const system = [
+      'Tu es un directeur artistique expert en identité visuelle pour des structures africaines.',
+      `Propose exactement ${input.count} compositions de logo variées et cohérentes avec le brief,`,
+      `style ${input.style}, type ${input.type}.`,
+      `Icônes autorisées (champ "iconId", ou null) : ${icons}.`,
+      `Polices autorisées (champ "fontId") : ${fonts}.`,
+      `Chaque composition : "iconId", "fontId", "fontWeight" (100 à 1000),`,
+      `"letterSpacing" (-0.1 à 0.5), "uppercase" (booléen),`,
+      `"iconFrame" (${ICON_FRAMES.join(' | ')}), "layout" (${LOGO_LAYOUTS.join(' | ')}),`,
+      '"colors" {"primary","secondary","text","background"} en hexadécimal #rrggbb,',
+      '"withTagline" (booléen), "rationale" (justification courte en français).',
+      input.palette
+        ? `Couleurs imposées à respecter : ${input.palette.join(' ')}.`
+        : 'Palettes harmonieuses, contraste suffisant entre texte et fond.',
+      'Réponds uniquement en JSON : {"compositions":[...]}.',
+    ].join(' ');
+    const result = await this.chat(system, input, () => this.fallback.composeLogos(input));
+    if (result.provider !== this.name) return result;
+    const compositions = sanitizeCompositions(result.raw);
+    if (compositions.length === 0) {
+      this.logger.warn('Groq : aucune composition valide, repli démonstration');
+      return this.fallback.composeLogos(input);
+    }
+    return { ...result, raw: { compositions } };
   }
 
   /**
@@ -186,4 +218,50 @@ export class GroqAiProvider extends AiProvider {
       return fallback();
     }
   }
+}
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/** Ne garde que les compositions utilisables : icône et police du catalogue, couleurs valides. */
+function sanitizeCompositions(raw: unknown): Record<string, unknown>[] {
+  const list = (raw as { compositions?: unknown })?.compositions;
+  if (!Array.isArray(list)) return [];
+  const iconIds = new Set(ICONS.map((i) => i.id));
+  const fontIds = new Set(FONTS.map((f) => f.id));
+  const out: Record<string, unknown>[] = [];
+  for (const item of list) {
+    const c = item as Record<string, unknown>;
+    const colors = c?.colors as Record<string, unknown> | undefined;
+    if (!c || typeof c !== 'object' || !colors) continue;
+    if (c.iconId !== null && !iconIds.has(c.iconId as string)) continue;
+    if (!fontIds.has(c.fontId as string)) continue;
+    if (!['primary', 'secondary', 'text', 'background'].every((k) => HEX.test(String(colors[k]))))
+      continue;
+    out.push({
+      iconId: c.iconId ?? null,
+      fontId: c.fontId,
+      fontWeight: clamp(Number(c.fontWeight) || 700, 100, 1000),
+      letterSpacing: clamp(Number(c.letterSpacing) || 0, -0.1, 0.5),
+      uppercase: Boolean(c.uppercase),
+      iconFrame: (ICON_FRAMES as readonly string[]).includes(c.iconFrame as string)
+        ? c.iconFrame
+        : 'none',
+      layout: (LOGO_LAYOUTS as readonly string[]).includes(c.layout as string)
+        ? c.layout
+        : 'horizontal',
+      colors: {
+        primary: String(colors.primary).toLowerCase(),
+        secondary: String(colors.secondary).toLowerCase(),
+        text: String(colors.text).toLowerCase(),
+        background: String(colors.background).toLowerCase(),
+      },
+      withTagline: Boolean(c.withTagline),
+      rationale: typeof c.rationale === 'string' ? c.rationale.slice(0, 300) : undefined,
+    });
+  }
+  return out;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }
