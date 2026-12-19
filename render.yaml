@@ -77,6 +77,14 @@ services:
         sync: false
       - key: MAIL_FROM
         sync: false
+      # IA : AI_PROVIDER=groq + clé Groq pour des noms/slogans réels
+      # (repli automatique sur la démonstration sans clé).
+      - key: AI_PROVIDER
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
       - key: PEXELS_API_KEY
         sync: false
       - key: REMOVE_BG_API_KEY

@@ -24,7 +24,15 @@ const envSchema = z.object({
   SMTP_PASSWORD: z.string().optional(),
   MAIL_FROM: z.string().default('Plateforme <no-reply@example.com>'),
 
-  AI_PROVIDER: z.enum(['mock']).default('mock'),
+  AI_PROVIDER: z.enum(['mock', 'groq']).default('mock'),
+  // Groq (noms et slogans) : clé gratuite sur https://console.groq.com/keys
+  // Sans clé, repli automatique sur le fournisseur de démonstration.
+  GROQ_API_KEY: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || undefined),
+  GROQ_MODEL: z.string().trim().min(1).default('openai/gpt-oss-120b'),
 
   // Banque de photos du Studio (Pexels) : désactivée sans clé.
   PEXELS_API_KEY: z
