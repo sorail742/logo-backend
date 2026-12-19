@@ -17,6 +17,7 @@ import { CommentsModule } from './modules/comments/comments.module';
 import { HealthModule } from './modules/health/health.module';
 import { LibraryModule } from './modules/library/library.module';
 import { LogosModule } from './modules/logos/logos.module';
+import { GenerationRunnerModule } from './modules/jobs/generation-runner.module';
 import { NamesModule } from './modules/names/names.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { ProjectsModule } from './modules/projects/projects.module';
@@ -45,6 +46,7 @@ import { WorkspacesModule } from './modules/workspaces/workspaces.module';
     UsersModule,
     WorkspacesModule,
     ProjectsModule,
+    GenerationRunnerModule,
     NamesModule,
     LogosModule,
     SlogansModule,

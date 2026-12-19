@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { CoreModule } from '../core.module';
 import { BrandKitsModule } from '../modules/brand-kits/brand-kits.module';
 import { LogosModule } from '../modules/logos/logos.module';
+import { GenerationRunnerModule } from '../modules/jobs/generation-runner.module';
 import { NamesModule } from '../modules/names/names.module';
 import { SignaturesModule } from '../modules/signatures/signatures.module';
 import { SlogansModule } from '../modules/slogans/slogans.module';
@@ -17,6 +18,7 @@ import { MaintenanceProcessor } from './maintenance.processor';
   imports: [
     CoreModule,
     BullModule.registerQueue({ name: EMAIL_QUEUE }, { name: MAINTENANCE_QUEUE }),
+    GenerationRunnerModule,
     NamesModule,
     LogosModule,
     SlogansModule,
