@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { EntityType, NameStyle } from '@prisma/client';
 import type {
   ImageGenerationInput,
+  LogoGenerationInput,
   NameGenerationInput,
   SloganGenerationInput,
 } from '../../../shared/ai-schemas';
@@ -124,5 +125,44 @@ describe('GroqAiProvider', () => {
     expect(result.images[0].data.toString()).toBe('fake-image-bytes');
     const [url] = fetchMock.mock.calls[0] as [string];
     expect(url).toContain('/accounts/acc123/ai/run/@cf/black-forest-labs/flux-1-schnell');
+  });
+
+  it('logos : Groq compose, les propositions hors catalogue sont écartées', async () => {
+    const valid = {
+      iconId: 'leaf',
+      fontId: 'poppins',
+      fontWeight: 700,
+      letterSpacing: 0,
+      uppercase: false,
+      iconFrame: 'circle',
+      layout: 'horizontal',
+      colors: { primary: '#0B3D2E', secondary: '#E67E00', text: '#111111', background: '#FFFFFF' },
+      withTagline: true,
+      rationale: 'Feuille pour le naturel',
+    };
+    const invalid = { ...valid, iconId: 'icone-inexistante' };
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [
+          { message: { content: JSON.stringify({ compositions: [valid, invalid] }) } },
+        ],
+        usage: { prompt_tokens: 200, completion_tokens: 100 },
+      }),
+    }) as unknown as typeof fetch;
+
+    const input: LogoGenerationInput = {
+      entityType: EntityType.COMPANY,
+      text: 'Baobab Vert',
+      tagline: '',
+      type: 'ICON_TEXT',
+      style: 'AFRICAN',
+      brief: null,
+      count: 2,
+    };
+    const result = await provider('gsk_test').composeLogos(input);
+    expect(result.provider).toBe('groq');
+    const raw = result.raw as { compositions: unknown[] };
+    expect(raw.compositions).toHaveLength(1);
   });
 });
