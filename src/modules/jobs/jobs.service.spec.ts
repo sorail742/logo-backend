@@ -130,12 +130,12 @@ describe('JobsService.recentImages', () => {
     const findMany = jest.fn().mockResolvedValue([
       {
         id: 'job-1',
-        input: { prompt: 'Affiche concert' },
+        input: { prompt: 'Affiche concert', style: 'wax' },
         result: { images: [{ assetId: 'a', storageKey: 'k', width: 1, height: 1 }] },
         provider: 'mock',
         createdAt: new Date('2026-12-19T16:00:00Z'),
       },
-      { id: 'job-2', input: {}, result: null, provider: null, createdAt: new Date() },
+      { id: 'job-2', input: { style: 'inconnu' }, result: null, provider: null, createdAt: new Date() },
     ]);
     const service = new JobsService(
       { generationJob: { findMany } } as never,
@@ -150,8 +150,14 @@ describe('JobsService.recentImages', () => {
         take: 8,
       }),
     );
-    expect(lots[0]).toMatchObject({ id: 'job-1', prompt: 'Affiche concert', images: [] });
+    expect(lots[0]).toMatchObject({ id: 'job-1', prompt: 'Affiche concert', style: 'wax', images: [] });
     expect(lots[1].prompt).toBe('');
+    expect(lots[1].style).toBe('auto');
+    // « Voir plus » : la limite demandée est respectée mais bornée à 24 lots.
+    await service.recentImages('projet-1', { canDownload: false, limit: 16 });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 16 }));
+    await service.recentImages('projet-1', { canDownload: false, limit: 999 });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 24 }));
   });
 });
 
@@ -187,7 +193,7 @@ describe('JobsService.get — téléchargement des images générées', () => {
     const job = await service.get('job-1');
     const result = job.result as { images: unknown[]; expired: boolean };
     expect(result.images).toEqual([
-      { url: 'inline:k/image-1.png', downloadUrl: 'attachment:k/image-1.png:marka-image-1.png', width: 10, height: 10 },
+      { assetId: 'a1', url: 'inline:k/image-1.png', downloadUrl: 'attachment:k/image-1.png:marka-image-1.png', width: 10, height: 10 },
     ]);
     expect(result.expired).toBe(true);
   });
@@ -211,5 +217,44 @@ describe('JobsService.get — téléchargement des images générées', () => {
     const job = await service.get('job-1', { canDownload: false });
     expect((job.result as { images: unknown[] }).images).toEqual([]);
     expect(signedUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('JobsService.imageContent — octets via API authentifiée (anti feuille blanche)', () => {
+  const asset = {
+    kind: 'GENERATED',
+    name: 'image-1.png',
+    storageKey: 'studio-images/ws-1/projet-1/job-1/image-1.png',
+    mimeType: 'image/png',
+    tags: ['project:projet-1', 'job:job-1'],
+  };
+  const make = (found: unknown, get = jest.fn().mockResolvedValue(Buffer.from('png-bytes'))) =>
+    new JobsService(
+      { asset: { findUnique: jest.fn().mockResolvedValue(found) } } as never,
+      {} as never, {} as never, {} as never,
+      { get } as never,
+      {} as never, { get: () => true } as never, {} as never, {} as never,
+    );
+
+  it('sert les octets de l’image du projet, sans URL cliente', async () => {
+    const get = jest.fn().mockResolvedValue(Buffer.from('png-bytes'));
+    const out = await make(asset, get).imageContent('projet-1', 'a1', { canDownload: true });
+    expect(out.data.toString()).toBe('png-bytes');
+    expect(out.contentType).toBe('image/png');
+    expect(get).toHaveBeenCalledWith(asset.storageKey);
+  });
+
+  it('refuse sans droit de téléchargement, sans lire le stockage', async () => {
+    const get = jest.fn();
+    await expect(make(asset, get).imageContent('projet-1', 'a1', { canDownload: false })).rejects.toThrow();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('404 sans détail pour un asset d’un autre projet ou inexistant', async () => {
+    await expect(make(asset).imageContent('autre-projet', 'a1', { canDownload: true })).rejects.toThrow('Image introuvable');
+    await expect(make(null).imageContent('projet-1', 'a1', { canDownload: true })).rejects.toThrow('Image introuvable');
+    await expect(
+      make({ ...asset, storageKey: 'kits/ws-1/charte.pdf' }).imageContent('projet-1', 'a1', { canDownload: true }),
+    ).rejects.toThrow('Image introuvable');
   });
 });

@@ -2,6 +2,8 @@ import { InjectQueue } from '@nestjs/bullmq';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
+  NotFoundException,
   HttpException,
   HttpStatus,
   Inject,
@@ -17,6 +19,7 @@ import Redis from 'ioredis';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { REDIS } from '../../common/redis/redis.module';
 import { StorageService } from '../../common/storage/storage.service';
+import { IMAGE_STYLES } from '../../shared/ai-schemas';
 import { FREE_DAILY_QUOTAS } from '../../shared/credit-costs';
 import { GENERATION_ATTEMPTS, GENERATION_QUEUE, GenerationJobData } from '../../shared/queues';
 import { CreditsService } from '../credits/credits.service';
@@ -279,7 +282,10 @@ export class JobsService implements OnModuleInit {
                 fileName: asset.name.startsWith('marka-') ? asset.name : `marka-${asset.name || `image-${index + 1}.png`}`,
               }),
             ]);
-            return { url, downloadUrl, width, height };
+            // assetId : référence sûre pour récupérer les octets via l'API
+            // authentifiée (le fetch navigateur d'une URL signée S3 est
+            // bloqué par CORS, l'image ne se posait pas dans le Studio).
+            return { assetId, url, downloadUrl, width, height };
           },
         ),
       );
@@ -301,22 +307,35 @@ export class JobsService implements OnModuleInit {
    * sans lui, les propositions disparaissaient au rechargement de la page.
    * Borné à 8 lots ; les images ne sont signées que pour qui peut télécharger.
    */
-  async recentImages(projectId: string, { canDownload = true }: { canDownload?: boolean } = {}) {
+  async recentImages(
+    projectId: string,
+    { canDownload = true, limit }: { canDownload?: boolean; limit?: number } = {},
+  ) {
+    // « Voir plus » de l'historique : borné côté serveur, jamais de lecture sans limite.
+    const take = Number.isFinite(limit) ? Math.min(24, Math.max(1, Math.floor(limit as number))) : 8;
     const jobs = await this.prisma.generationJob.findMany({
       where: { projectId, kind: JobKind.STUDIO_IMAGES, status: JobStatus.SUCCEEDED },
       orderBy: { createdAt: 'desc' },
-      take: 8,
+      take,
       select: { id: true, input: true, result: true, provider: true, createdAt: true },
     });
     return Promise.all(
       jobs.map(async (job) => {
-        const input = job.input as { prompt?: unknown } | null;
+        const input = job.input as { prompt?: unknown; style?: unknown } | null;
         const result = canDownload
           ? ((await this.publicResult(job.result)) as { images?: unknown } | null)
           : null;
         return {
           id: job.id,
           prompt: typeof input?.prompt === 'string' ? input.prompt : '',
+          // Style choisi à la génération, pour le réafficher et le reprendre ;
+          // une valeur inconnue (ancien lot, donnée altérée) retombe sur auto.
+          style:
+            input?.style === 'auto' ||
+            (typeof input?.style === 'string' &&
+              (IMAGE_STYLES as readonly string[]).includes(input.style))
+              ? input.style
+              : 'auto',
           provider: job.provider,
           createdAt: job.createdAt,
           images: Array.isArray(result?.images) ? result.images : [],
@@ -355,6 +374,31 @@ export class JobsService implements OnModuleInit {
         ? 'La génération est déjà en cours, elle ne peut plus être annulée'
         : 'Cette génération est déjà terminée',
     );
+  }
+
+  /**
+   * Octets d'une image générée, servis par l'API authentifiée : le navigateur
+   * ne peut pas fetcher l'URL signée du stockage (CORS du compartiment), ce
+   * qui laissait le Studio sur une feuille blanche. Aucune URL fournie par le
+   * client n'est fetchée (anti-SSRF) : on ne sert que l'asset du projet,
+   * vérifié par son étiquette et sa clé de stockage, et seulement à qui peut
+   * télécharger. Toute autre demande est un 404 sans détail.
+   */
+  async imageContent(projectId: string, assetId: string, { canDownload }: { canDownload: boolean }) {
+    if (!canDownload) throw new ForbiddenException('Téléchargement non autorisé');
+    const asset = await this.prisma.asset.findUnique({
+      where: { id: assetId },
+      select: { kind: true, name: true, storageKey: true, mimeType: true, tags: true },
+    });
+    const belongs =
+      asset !== null &&
+      asset.kind === 'GENERATED' &&
+      asset.tags.includes(`project:${projectId}`) &&
+      asset.storageKey.startsWith('studio-images/') &&
+      asset.storageKey.includes(`/${projectId}/`);
+    if (!belongs) throw new NotFoundException('Image introuvable');
+    const data = await this.storage.get(asset.storageKey);
+    return { data, contentType: asset.mimeType || 'image/png', name: asset.name };
   }
 
   isTerminal(status: JobStatus) {

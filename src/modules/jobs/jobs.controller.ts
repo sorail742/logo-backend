@@ -1,4 +1,15 @@
-import { Controller, Get, MessageEvent, Param, ParseUUIDPipe, Post, Sse } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  MessageEvent,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Res,
+  Sse,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
@@ -14,6 +25,7 @@ import {
   switchMap,
   takeWhile,
 } from 'rxjs';
+import type { Response } from 'express';
 import type { WorkspaceContext } from '../../common/auth-user';
 import { CurrentWorkspace, WorkspaceAccess } from '../../common/decorators';
 import { JobEventsService } from './job-events.service';
@@ -41,8 +53,40 @@ export class JobsController {
   @Get('projects/:pid/jobs/recent-images')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @WorkspaceAccess('VIEWER')
-  recentImages(@Param('pid', ParseUUIDPipe) pid: string, @CurrentWorkspace() ws: WorkspaceContext) {
-    return this.jobs.recentImages(pid, { canDownload: ws.canDownload });
+  recentImages(
+    @Param('pid', ParseUUIDPipe) pid: string,
+    @CurrentWorkspace() ws: WorkspaceContext,
+    @Query('limit') limit?: string,
+  ) {
+    const parsed = limit === undefined ? undefined : Number(limit);
+    if (parsed !== undefined && (!Number.isInteger(parsed) || parsed < 1 || parsed > 24)) {
+      throw new BadRequestException('limit doit être un entier entre 1 et 24');
+    }
+    return this.jobs.recentImages(pid, { canDownload: ws.canDownload, limit: parsed });
+  }
+
+  /**
+   * Octets d'une image générée du projet, via l'API authentifiée (le fetch
+   * navigateur de l'URL signée S3 est bloqué par CORS : feuille blanche dans
+   * le Studio). Référence par assetId seulement, jamais d'URL cliente.
+   */
+  @Get('projects/:pid/jobs/images/:assetId/content')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @WorkspaceAccess('VIEWER')
+  async imageContent(
+    @Param('pid', ParseUUIDPipe) pid: string,
+    @Param('assetId', ParseUUIDPipe) assetId: string,
+    @CurrentWorkspace() ws: WorkspaceContext,
+    @Res() res: Response,
+  ) {
+    const { data, contentType, name } = await this.jobs.imageContent(pid, assetId, {
+      canDownload: ws.canDownload,
+    });
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `inline; filename="${name.replace(/["\\]/g, '_')}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(data);
   }
 
   /** Annulation d'une génération encore en file (remboursement automatique). */

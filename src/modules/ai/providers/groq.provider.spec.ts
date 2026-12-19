@@ -112,10 +112,27 @@ describe('GroqAiProvider', () => {
 
   it('images avec clés Cloudflare : FLUX renvoie les images décodées', async () => {
     const png = Buffer.from('fake-image-bytes').toString('base64');
-    const fetchMock = jest.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ result: { image: png } }),
-    });
+    // 1er appel : expansion du prompt par Groq ; ensuite FLUX par image.
+    const fetchMock = jest.fn(async (url: string) =>
+      url.includes('api.groq.com')
+        ? {
+            ok: true,
+            json: async () => ({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      prompt:
+                        'African wax print fabric background, green and amber motifs, rich textile texture, ' +
+                        'warm natural light, square composition, no text, no letters, no watermark, no logo',
+                    }),
+                  },
+                },
+              ],
+            }),
+          }
+        : { ok: true, json: async () => ({ result: { image: png } }) },
+    );
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const result = await provider('gsk_test', true).generateImages(imageInput);
@@ -123,8 +140,14 @@ describe('GroqAiProvider', () => {
     expect(result.demo).toBe(false);
     expect(result.images).toHaveLength(2);
     expect(result.images[0].data.toString()).toBe('fake-image-bytes');
-    const [url] = fetchMock.mock.calls[0] as [string];
-    expect(url).toContain('/accounts/acc123/ai/run/@cf/black-forest-labs/flux-1-schnell');
+    const fluxCall = fetchMock.mock.calls.find(([u]) => String(u).includes('cloudflare')) as
+      | [string, RequestInit]
+      | undefined;
+    expect(fluxCall?.[0]).toContain('/accounts/acc123/ai/run/@cf/black-forest-labs/flux-1-schnell');
+    // FLUX reçoit le brief étoffé, pas la description brute.
+    const fluxBody = JSON.parse(fluxCall![1].body as string) as { prompt: string };
+    expect(fluxBody.prompt).toContain('wax print fabric');
+    expect(fluxBody.prompt).toContain('no text');
   });
 
   it('logos : Groq compose, les propositions hors catalogue sont écartées', async () => {
