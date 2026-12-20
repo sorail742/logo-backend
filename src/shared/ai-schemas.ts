@@ -135,6 +135,17 @@ export const IMAGE_STYLES = [
   'confetti',
 ] as const;
 export const IMAGE_ASPECTS = ['square', 'portrait', 'landscape'] as const;
+/** Formats du main IA : le brief FLUX s'adapte au format demandé (flyer = vraie affiche…). */
+export const IMAGE_FORMATS = [
+  'slide',
+  'post-square',
+  'story',
+  'logo-canvas',
+  'flyer-a5',
+  'poster-a3',
+  'business-card',
+  'facebook-cover',
+] as const;
 
 /** Demande d'images : description libre (donnée, jamais instruction), style, format, couleurs. */
 export const imageGenerationInputSchema = z.object({
@@ -142,6 +153,8 @@ export const imageGenerationInputSchema = z.object({
   /** « auto » : style suggéré par la description. */
   style: z.enum(['auto', ...IMAGE_STYLES]),
   aspect: z.enum(IMAGE_ASPECTS),
+  /** Format du design demandé ; absent = image libre du Studio. */
+  format: z.enum(IMAGE_FORMATS).optional(),
   palette: z
     .array(z.string().regex(/^#[0-9a-fA-F]{6}$/))
     .min(2)

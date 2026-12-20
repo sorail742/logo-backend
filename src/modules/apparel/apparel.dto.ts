@@ -6,7 +6,7 @@ import {
   ProductCategory,
   SizeScaling,
 } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -29,6 +29,10 @@ import {
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
+/** Nom relu dans la liste des tenues : blancs réduits, espaces seuls refusés. */
+const normalizeName = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
+
 export class CreateApparelDesignDto {
   @ApiProperty()
   @IsUUID()
@@ -40,6 +44,7 @@ export class CreateApparelDesignDto {
   rulePresetId?: string;
 
   @ApiProperty({ example: 'Maillot domicile 2026' })
+  @Transform(normalizeName)
   @IsString()
   @Length(1, 120)
   name: string;
@@ -56,6 +61,7 @@ export class CreateApparelDesignDto {
 export class UpdateApparelDesignDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(normalizeName)
   @IsString()
   @Length(1, 120)
   name?: string;

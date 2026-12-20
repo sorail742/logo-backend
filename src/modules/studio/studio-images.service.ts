@@ -22,7 +22,7 @@ export interface StudioImagesResult {
   demo: boolean;
 }
 
-const IMAGES_PER_BATCH = 4;
+const IMAGES_PER_BATCH = 4; // lot du Studio ; le main IA demande count: 1 (une image par demande, comme Canva)
 const DEFAULT_PALETTE = ['#0f6b5c', '#f2b705', '#14281d', '#f6fbf4'];
 
 /** Images du Studio : lot de 4 propositions produit par le worker, à poser sur une création. */
@@ -50,7 +50,8 @@ export class StudioImagesService {
       style: dto.style,
       aspect: dto.aspect,
       palette: dto.palette ?? (await this.projectPalette(ctx.projectId)),
-      count: IMAGES_PER_BATCH,
+      format: dto.format,
+      count: dto.count ?? IMAGES_PER_BATCH,
     });
     return this.jobs.enqueue({
       workspaceId: ctx.workspaceId,

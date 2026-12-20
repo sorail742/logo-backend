@@ -1,4 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
@@ -39,7 +40,12 @@ export class AddWebsiteMediaDto {
   @Matches(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/)
   dataUrl!: string;
 
+  // Texte alternatif relu par les lecteurs d'écran : blancs réduits,
+  // espaces seuls = image décorative (alt vide), jamais de blancs stockés.
   @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value,
+  )
   @IsString()
   @MaxLength(160)
   alt?: string;
