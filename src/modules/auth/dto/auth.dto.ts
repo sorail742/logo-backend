@@ -1,5 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsEmail, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+
+/** Nom relu partout (accueil, initiales, espace personnel) = nom stocké : blancs réduits. */
+const normalizeName = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
 
 /** Code TOTP (6 chiffres) ou code de secours (8 caractères, tiret facultatif). */
 const TOTP_OR_BACKUP_CODE = /^(\s*\d{3}\s?\d{3}\s*|[0-9a-z]{4}-?[0-9a-z]{4})$/i;
@@ -16,6 +21,7 @@ export class RegisterDto {
   password: string;
 
   @ApiProperty({ example: 'Aïssatou Diallo' })
+  @Transform(normalizeName)
   @IsString()
   @Length(2, 120)
   fullName: string;

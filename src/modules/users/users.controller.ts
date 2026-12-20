@@ -1,12 +1,18 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Patch } from '@nestjs/common';
 import { ApiBearerAuth, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsOptional, IsString, IsUrl, Length, Matches } from 'class-validator';
+
+/** Même règle qu'à l'inscription : blancs du nom réduits avant stockage. */
+const normalizeName = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
 import type { AuthUser } from '../../common/auth-user';
 import { CurrentUser } from '../../common/decorators';
 import { UsersService } from './users.service';
 
 export class UpdateMeDto {
   @ApiPropertyOptional()
+  @Transform(normalizeName)
   @IsOptional()
   @IsString()
   @Length(2, 120)

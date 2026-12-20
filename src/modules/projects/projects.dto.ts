@@ -16,17 +16,30 @@ import {
 } from 'class-validator';
 import { CursorPaginationDto } from '../../common/dto/pagination.dto';
 
+
+/** Texte relu = texte stocké/envoyé : blancs réduits partout. */
+const normalizeText = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
+
+/** Nom existant optionnel : espaces seuls = champ absent. */
+const normalizeOptionalText = ({ value }: { value: unknown }) => {
+  const normalized = normalizeText({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
 export class CreateProjectDto {
   @ApiProperty({ enum: EntityType })
   @IsEnum(EntityType)
   entityType: EntityType;
 
   @ApiProperty({ example: 'Projet association jeunesse' })
+  @Transform(normalizeText)
   @IsString()
   @Length(1, 120)
   title: string;
 
   @ApiPropertyOptional({ description: 'Parcours « J’ai déjà un nom » (§2.2) : devient le nom retenu' })
+  @Transform(normalizeOptionalText)
   @IsOptional()
   @IsString()
   @MaxLength(40)
@@ -35,6 +48,7 @@ export class CreateProjectDto {
 
 export class UpdateProjectDto {
   @ApiPropertyOptional()
+  @Transform(normalizeText)
   @IsOptional()
   @IsString()
   @Length(1, 120)
@@ -74,19 +88,39 @@ export class ListProjectsDto extends CursorPaginationDto {
   trash?: boolean;
 }
 
+
+
+/** Listes du brief : entrées normalisées, vides retirées, doublons (casse ignorée) retirés. */
+const normalizeTags = ({ value }: { value: unknown }) => {
+  if (!Array.isArray(value)) return value;
+  const seen = new Set<string>();
+  return value
+    .map((item) => (typeof item === 'string' ? item.trim().replace(/\s+/g, ' ') : item))
+    .filter((item) => {
+      if (typeof item !== 'string' || item === '') return typeof item !== 'string';
+      const key = item.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+};
+
 /** Brief de nommage (NOM-01 à NOM-04). */
 export class BriefDto {
   @ApiProperty({ example: 'Éducation' })
+  @Transform(normalizeText)
   @IsString()
   @Length(1, 120)
   sector: string;
 
   @ApiProperty({ maxLength: 500 })
+  @Transform(normalizeText)
   @IsString()
   @MaxLength(500)
   mission: string;
 
   @ApiProperty({ type: [String], example: ['solidarité', 'jeunesse'] })
+  @Transform(normalizeTags)
   @IsArray()
   @ArrayMaxSize(10)
   @IsString({ each: true })
@@ -94,6 +128,7 @@ export class BriefDto {
   values: string[];
 
   @ApiPropertyOptional()
+  @Transform(normalizeText)
   @IsOptional()
   @IsString()
   @MaxLength(300)
@@ -117,6 +152,7 @@ export class BriefDto {
   maxLength?: number;
 
   @ApiProperty({ type: [String] })
+  @Transform(normalizeTags)
   @IsArray()
   @ArrayMaxSize(10)
   @IsString({ each: true })
@@ -124,6 +160,7 @@ export class BriefDto {
   mustInclude: string[];
 
   @ApiProperty({ type: [String] })
+  @Transform(normalizeTags)
   @IsArray()
   @ArrayMaxSize(20)
   @IsString({ each: true })
@@ -131,6 +168,7 @@ export class BriefDto {
   mustAvoid: string[];
 
   @ApiPropertyOptional({ example: 'inspirant' })
+  @Transform(normalizeText)
   @IsOptional()
   @IsString()
   @MaxLength(40)

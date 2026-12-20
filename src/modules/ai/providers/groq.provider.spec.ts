@@ -173,6 +173,8 @@ describe('GroqAiProvider', () => {
     const fluxBody = JSON.parse(fluxCall![1].body as string) as { prompt: string };
     expect(fluxBody.prompt).toContain('wax print fabric');
     expect(fluxBody.prompt).toContain('no text');
+    // FLUX refuse toute propriété inconnue (code 5006 sur « seed » en prod).
+    expect(Object.keys(fluxBody).sort()).toEqual(['prompt', 'steps']);
   });
 
   it('logos : Groq compose, les propositions hors catalogue sont écartées', async () => {
