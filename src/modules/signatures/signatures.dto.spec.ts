@@ -17,4 +17,12 @@ describe('signatures.dto', () => {
     expect(dto.templateId).toBe('classic');
     expect(await validate(dto)).toHaveLength(0);
   });
+
+  it('type collé en minuscules normalisé, inconnu refusé', async () => {
+    const dto = plainToInstance(CreateSignatureDto, { kind: ' stamp ', data: {} });
+    expect(dto.kind).toBe('STAMP');
+    expect(await validate(dto)).toHaveLength(0);
+    const bad = plainToInstance(CreateSignatureDto, { kind: 'initiales', data: {} });
+    expect((await validate(bad)).length).toBeGreaterThan(0);
+  });
 });

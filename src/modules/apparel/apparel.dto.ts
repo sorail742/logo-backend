@@ -46,6 +46,25 @@ const normalizeOptionalName = ({ value }: { value: unknown }) => {
   return normalized === '' ? undefined : normalized;
 };
 
+const normalizeZoneKey = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+
+/** Énumération textile collée (« dtf », « logo ») : majuscules canoniques. */
+const normalizeEnum = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toUpperCase() : value;
+
+/** Énumération facultative : espaces seuls = champ absent (valeur conservée). */
+const normalizeOptionalEnum = ({ value }: { value: unknown }) => {
+  const normalized = normalizeEnum({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
+/** Techniques d'atelier collées : majuscules, vides et doublons retirés. */
+const normalizeTechniques = ({ value }: { value: unknown }) =>
+  Array.isArray(value)
+    ? [...new Set(value.map((v) => (typeof v === 'string' ? v.trim().toUpperCase() : v)).filter(Boolean))]
+    : value;
+
 export class CreateApparelDesignDto {
   @ApiProperty()
   @IsUUID()
@@ -63,6 +82,7 @@ export class CreateApparelDesignDto {
   name: string;
 
   @ApiProperty({ enum: PrintTechnique })
+  @Transform(normalizeEnum)
   @IsEnum(PrintTechnique)
   technique: PrintTechnique;
 
@@ -87,6 +107,7 @@ export class UpdateApparelDesignDto {
 
   @ApiPropertyOptional({ enum: PrintTechnique })
   @IsOptional()
+  @Transform(normalizeOptionalEnum)
   @IsEnum(PrintTechnique)
   technique?: PrintTechnique;
 
@@ -99,11 +120,13 @@ export class UpdateApparelDesignDto {
 
 export class DesignElementDto {
   @ApiProperty({ example: 'back_number' })
+  @Transform(normalizeZoneKey)
   @IsString()
-  @MaxLength(40)
+  @Length(1, 40)
   zoneKey: string;
 
   @ApiProperty({ enum: DesignElementKind })
+  @Transform(normalizeEnum)
   @IsEnum(DesignElementKind)
   kind: DesignElementKind;
 
@@ -206,6 +229,7 @@ export class PrintShopDto {
   @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 120) name: string;
 
   @ApiProperty({ enum: PrintTechnique, isArray: true })
+  @Transform(normalizeTechniques)
   @IsArray()
   @ArrayMinSize(1)
   @IsEnum(PrintTechnique, { each: true })
@@ -243,18 +267,18 @@ export class AdminSizeDto {
 
 export class AdminZoneDto {
   @ApiProperty() @Matches(/^[a-z][a-z0-9_]{1,39}$/) key: string;
-  @ApiProperty({ enum: GarmentView }) @IsEnum(GarmentView) view: GarmentView;
+  @ApiProperty({ enum: GarmentView }) @Transform(normalizeEnum) @IsEnum(GarmentView) view: GarmentView;
   @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 80) label: string;
   @ApiProperty() @IsInt() @Min(-1000) @Max(1000) offsetXMm: number;
   @ApiProperty() @IsInt() @Min(0) @Max(2000) offsetYMm: number;
   @ApiProperty() @IsInt() @Min(5) @Max(2000) maxWidthMm: number;
   @ApiProperty() @IsInt() @Min(5) @Max(2000) maxHeightMm: number;
-  @ApiProperty({ enum: SizeScaling }) @IsEnum(SizeScaling) scaling: SizeScaling;
+  @ApiProperty({ enum: SizeScaling }) @Transform(normalizeEnum) @IsEnum(SizeScaling) scaling: SizeScaling;
   @ApiPropertyOptional() @IsOptional() @IsObject() rules?: Record<string, unknown>;
 }
 
 export class AdminTemplateDto {
-  @ApiProperty({ enum: ProductCategory }) @IsEnum(ProductCategory) category: ProductCategory;
+  @ApiProperty({ enum: ProductCategory }) @Transform(normalizeEnum) @IsEnum(ProductCategory) category: ProductCategory;
   @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 80) name: string;
 
   @ApiProperty({

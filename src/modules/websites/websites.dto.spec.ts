@@ -39,19 +39,20 @@ describe('message du formulaire de contact', () => {
   it('réduit les blancs du nom et du téléphone, trime e-mail et message', async () => {
     const dto = plainToInstance(SiteMessageDto, {
       name: '  Aïcha\n  Diallo ',
-      email: '  aicha@example.com ',
+      email: '  Aicha.Diallo@Example.COM ',
       phone: ' +224\n 624  28 ',
       message: '  Bonjour,\n\nje veux un devis.  ',
     });
     expect(dto.name).toBe('Aïcha Diallo');
-    expect(dto.email).toBe('aicha@example.com');
+    expect(dto.email).toBe('aicha.diallo@example.com');
     expect(dto.phone).toBe('+224 624 28');
     expect(dto.message).toBe('Bonjour,\n\nje veux un devis.');
     expect(await validate(dto)).toHaveLength(0);
   });
 
   it('nom ou message fait d’espaces refusé, téléphone d’espaces = absent', async () => {
-    const dto = plainToInstance(SiteMessageDto, { name: '  ', phone: ' \n ', message: ' \t ' });
+    const dto = plainToInstance(SiteMessageDto, { name: '  ', email: '  ', phone: ' \n ', message: ' \t ' });
+    expect(dto.email).toBe('');
     expect(dto.phone).toBe('');
     const errors = await validate(dto);
     expect(errors.map((e) => e.property).sort()).toEqual(['message', 'name']);

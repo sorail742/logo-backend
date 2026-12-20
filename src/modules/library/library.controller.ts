@@ -1,7 +1,7 @@
 import { Controller, Get, Param, ParseIntPipe, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiProduces, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -11,9 +11,29 @@ import { AiProvider } from '../ai/ai-provider';
 import { StudioCutoutService } from '../studio/studio-cutout.service';
 import { PhotosService, type PhotoOrientation } from './photos.service';
 
+/** Recherche collée : blancs réduits, espaces seuls = recherche absente. */
+const normalizeOptionalSearch = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().replace(/\s+/g, ' ');
+  return normalized === '' ? undefined : normalized;
+};
+
+/** Énumération facultative collée (« stamp », « Portrait », « FR ») : casse canonique, espaces seuls = absent. */
+const normalizeOptionalUpper = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toUpperCase();
+  return normalized === '' ? undefined : normalized;
+};
+const normalizeOptionalLower = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase();
+  return normalized === '' ? undefined : normalized;
+};
+
 export class SearchIconsDto {
   @ApiPropertyOptional({ example: 'école' })
   @IsOptional()
+  @Transform(normalizeOptionalSearch)
   @IsString()
   @MaxLength(60)
   q?: string;
@@ -22,6 +42,7 @@ export class SearchIconsDto {
 export class ListTemplatesDto {
   @ApiPropertyOptional({ enum: ['EMAIL_SIGNATURE', 'STAMP', 'BRAND_GUIDE'] })
   @IsOptional()
+  @Transform(normalizeOptionalUpper)
   @IsIn(['EMAIL_SIGNATURE', 'STAMP', 'BRAND_GUIDE'])
   kind?: string;
 }
@@ -29,6 +50,7 @@ export class ListTemplatesDto {
 export class SearchPhotosDto {
   @ApiPropertyOptional({ example: 'marché coloré', description: 'Vide : sélection du moment' })
   @IsOptional()
+  @Transform(normalizeOptionalSearch)
   @IsString()
   @MaxLength(80)
   q?: string;
@@ -43,11 +65,13 @@ export class SearchPhotosDto {
 
   @ApiPropertyOptional({ enum: ['landscape', 'portrait', 'square'] })
   @IsOptional()
+  @Transform(normalizeOptionalLower)
   @IsIn(['landscape', 'portrait', 'square'])
   orientation?: PhotoOrientation;
 
   @ApiPropertyOptional({ enum: ['fr', 'en'], description: 'Langue de la recherche' })
   @IsOptional()
+  @Transform(normalizeOptionalLower)
   @IsIn(['fr', 'en'])
   locale?: 'fr' | 'en';
 }

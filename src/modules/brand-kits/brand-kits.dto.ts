@@ -26,6 +26,9 @@ export class ShareKitDto {
   password?: string;
 
   @ApiPropertyOptional({ description: 'Date d’expiration ISO 8601, null pour un lien permanent' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || null : value,
+  )
   @IsOptional()
   @ValidateIf((_o, value) => value !== null)
   @IsISO8601()

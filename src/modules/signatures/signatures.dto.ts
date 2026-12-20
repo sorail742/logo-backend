@@ -12,6 +12,9 @@ const normalizeTemplateId = ({ value }: { value: unknown }) => {
 
 export class CreateSignatureDto {
   @ApiProperty({ enum: SignatureKind })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
   @IsEnum(SignatureKind)
   kind: SignatureKind;
 

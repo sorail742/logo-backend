@@ -89,6 +89,9 @@ describe('site web', () => {
     expect(html).toContain('<meta property="og:image" content="/og.png">');
     expect(html).toContain('id="a-propos"');
     expect(html).toContain('data-action="/messages"');
+    // E-mail du formulaire envoyé canonique, comme côté serveur.
+    expect(html).toContain('autocapitalize="none"');
+    expect(html).toContain("d.set('email',(d.get('email')||'').trim().toLowerCase())");
     expect(html).toContain('https://wa.me/224620000000');
     expect(html).toContain("src:url('/fonts/montserrat-700-latin.woff')");
     // Témoignages et questions masqués par défaut : ni section, ni lien de menu.

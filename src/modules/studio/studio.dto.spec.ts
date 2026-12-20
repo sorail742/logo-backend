@@ -2,6 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import {
   CreateStudioDesignDto,
+  ExportStudioDesignDto,
   GenerateStudioImagesDto,
   UpdateStudioDesignDto,
 } from './studio.dto';
@@ -98,5 +99,40 @@ describe('nom de création Studio', () => {
     const renamed = plainToInstance(UpdateStudioDesignDto, { name: ' Affiche\n concert ' });
     expect(renamed.name).toBe('Affiche concert');
     expect(await validate(renamed)).toHaveLength(0);
+  });
+});
+
+describe('énumérations Studio collées', () => {
+  it('style, ratio et format en majuscules ou avec espaces acceptés en forme canonique', async () => {
+    const dto = plainToInstance(GenerateStudioImagesDto, {
+      prompt: 'flyer formation',
+      style: ' Wax ',
+      aspect: 'PORTRAIT',
+      format: ' Flyer-A5 ',
+    });
+    expect(dto.style).toBe('wax');
+    expect(dto.aspect).toBe('portrait');
+    expect(dto.format).toBe('flyer-a5');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('format fait d’espaces = absent, export « PDF » normalisé, inconnu refusé', async () => {
+    const dto = plainToInstance(GenerateStudioImagesDto, {
+      prompt: 'logo vert',
+      style: 'AUTO',
+      aspect: ' Square ',
+      format: '   ',
+    });
+    expect(dto.format).toBeUndefined();
+    expect(await validate(dto)).toHaveLength(0);
+    const exp = plainToInstance(ExportStudioDesignDto, { format: ' PDF ' });
+    expect(exp.format).toBe('pdf');
+    expect(await validate(exp)).toHaveLength(0);
+    const bad = plainToInstance(GenerateStudioImagesDto, {
+      prompt: 'logo vert',
+      style: 'inconnu',
+      aspect: 'square',
+    });
+    expect(await validate(bad)).not.toHaveLength(0);
   });
 });

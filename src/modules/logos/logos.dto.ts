@@ -30,16 +30,39 @@ const normalizeHex = (value: unknown) => {
 const normalizePalette = ({ value }: { value: unknown }) =>
   Array.isArray(value) ? [...new Set(value.map(normalizeHex))] : value;
 
+/** Énumération collée (« wordmark », « Modern ») : forme canonique majuscule. */
+const normalizeEnum = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toUpperCase() : value;
+/** Idem, mais espaces seuls = champ absent (moteur optionnel). */
+const normalizeOptionalEnum = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toUpperCase();
+  return normalized === '' ? undefined : normalized;
+};
+/** Formats d'export collés (« PDF », « png ») : minuscules, doublons retirés. */
+const normalizeFormats = ({ value }: { value: unknown }) =>
+  Array.isArray(value)
+    ? [...new Set(value.map((f) => (typeof f === 'string' ? f.trim().toLowerCase() : f)).filter((f) => f !== ''))]
+    : value;
+/** Tailles collées en texte (« 512 ») : nombres, doublons retirés. */
+const normalizeSizes = ({ value }: { value: unknown }) =>
+  Array.isArray(value)
+    ? [...new Set(value.map((n) => (typeof n === 'string' ? Number(n.trim()) : n)))]
+    : value;
+
 export class GenerateLogosDto {
   @ApiProperty({ enum: LOGO_TYPES, description: 'LOGO-01' })
+  @Transform(normalizeEnum)
   @IsIn(LOGO_TYPES)
   type: LogoType;
 
   @ApiProperty({ enum: LOGO_STYLES, description: 'LOGO-02' })
+  @Transform(normalizeEnum)
   @IsIn(LOGO_STYLES)
   style: LogoStyle;
 
   @ApiPropertyOptional({ enum: ['SVG_COMPOSER', 'IMAGE_VECTORIZE'], default: 'SVG_COMPOSER' })
+  @Transform(normalizeOptionalEnum)
   @IsOptional()
   @IsIn(['SVG_COMPOSER', 'IMAGE_VECTORIZE'])
   engine?: 'SVG_COMPOSER' | 'IMAGE_VECTORIZE';
@@ -153,6 +176,7 @@ export class LogoVariantsDto extends VariantsDto {
 
 export class ExportLogoDto extends VariantsDto {
   @ApiPropertyOptional({ enum: EXPORT_FORMATS, isArray: true, default: EXPORT_FORMATS })
+  @Transform(normalizeFormats)
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
@@ -160,6 +184,7 @@ export class ExportLogoDto extends VariantsDto {
   formats?: ExportFormat[];
 
   @ApiPropertyOptional({ enum: PNG_SIZES, isArray: true, default: PNG_SIZES })
+  @Transform(normalizeSizes)
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)

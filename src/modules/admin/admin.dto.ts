@@ -29,6 +29,26 @@ const normalizeOptionalText = ({ value }: { value: unknown }) => {
 const normalizeLanguage = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toLowerCase() : value;
 
+/** Énumération collée (« admin », « Pending ») : forme canonique en majuscules. */
+const normalizeEnum = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toUpperCase() : value;
+
+/** Énumération facultative : espaces seuls = filtre/champ absent. */
+const normalizeOptionalEnum = ({ value }: { value: unknown }) => {
+  const normalized = normalizeEnum({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
+/** Booléen de requête collé (« TRUE », « false ») ; autre texte refusé par IsBoolean. */
+const normalizeBooleanQuery = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === '') return undefined;
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return value;
+};
+
 export class AdminListUsersDto extends CursorPaginationDto {
   @ApiPropertyOptional({ description: 'Recherche par e-mail, téléphone ou nom' })
   @IsOptional()
@@ -38,13 +58,14 @@ export class AdminListUsersDto extends CursorPaginationDto {
   q?: string;
 
   @ApiPropertyOptional({ enum: PlatformRole })
+  @Transform(normalizeOptionalEnum)
   @IsOptional()
   @IsEnum(PlatformRole)
   role?: PlatformRole;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Transform(normalizeBooleanQuery)
   @IsBoolean()
   suspended?: boolean;
 }
@@ -61,6 +82,7 @@ export class AdminUpdateUserDto {
   resetTwoFactor?: boolean;
 
   @ApiPropertyOptional({ enum: PlatformRole, description: 'Réservé au super admin' })
+  @Transform(normalizeOptionalEnum)
   @IsOptional()
   @IsEnum(PlatformRole)
   role?: PlatformRole;
@@ -99,6 +121,7 @@ export class CreditRequestDecisionDto {
 
 export class ListCreditRequestsDto {
   @ApiPropertyOptional({ enum: ['PENDING', 'APPROVED', 'REJECTED'] })
+  @Transform(normalizeOptionalEnum)
   @IsOptional()
   @IsIn(['PENDING', 'APPROVED', 'REJECTED'])
   status?: 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -118,6 +141,7 @@ export class BlockedTermDto {
   language: string;
 
   @ApiProperty({ enum: ['NAME', 'SLOGAN', 'STAMP'] })
+  @Transform(normalizeEnum)
   @IsIn(['NAME', 'SLOGAN', 'STAMP'])
   scope: string;
 }
@@ -147,6 +171,7 @@ export class AuditQueryDto extends CursorPaginationDto {
 
 export class ReviewSignatureDto {
   @ApiProperty({ enum: ['APPROVE', 'REJECT'] })
+  @Transform(normalizeEnum)
   @IsIn(['APPROVE', 'REJECT'])
   decision: 'APPROVE' | 'REJECT';
 

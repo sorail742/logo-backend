@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { GenerateLogosDto, ImportLogoDto, SaveVersionDto } from './logos.dto';
+import { ExportLogoDto, GenerateLogosDto, ImportLogoDto, SaveVersionDto } from './logos.dto';
 
 describe('étiquette de version de logo', () => {
   it('réduit les blancs internes avant validation', async () => {
@@ -38,5 +38,40 @@ describe('palette de logo', () => {
       palette: ['vert', '#f59e0b'],
     });
     expect(await validate(dto)).not.toHaveLength(0);
+  });
+});
+
+describe('énumérations de logo', () => {
+  it('normalise type, style et moteur collés avant validation', async () => {
+    const dto = plainToInstance(GenerateLogosDto, {
+      type: ' wordmark ',
+      style: 'Modern',
+      engine: ' image_vectorize ',
+    });
+    expect(dto.type).toBe('WORDMARK');
+    expect(dto.style).toBe('MODERN');
+    expect(dto.engine).toBe('IMAGE_VECTORIZE');
+    expect(await validate(dto)).toHaveLength(0);
+
+    const blank = plainToInstance(GenerateLogosDto, { type: 'EMBLEM', style: 'AFRICAN', engine: '   ' });
+    expect(blank.engine).toBeUndefined();
+    expect(await validate(blank)).toHaveLength(0);
+  });
+
+  it('normalise formats et tailles d’export collés, doublons retirés', async () => {
+    const dto = plainToInstance(ExportLogoDto, {
+      formats: [' PDF ', 'png', 'Pdf', ''],
+      sizes: [' 512 ', 1024, '512'],
+    });
+    expect(dto.formats).toEqual(['pdf', 'png']);
+    expect(dto.sizes).toEqual([512, 1024]);
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('refuse toujours une énumération inconnue', async () => {
+    const dto = plainToInstance(GenerateLogosDto, { type: 'rond', style: 'MODERN' });
+    expect(await validate(dto)).not.toHaveLength(0);
+    const exp = plainToInstance(ExportLogoDto, { formats: ['tiff'], sizes: [300] });
+    expect(await validate(exp)).not.toHaveLength(0);
   });
 });
