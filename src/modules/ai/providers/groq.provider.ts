@@ -136,7 +136,13 @@ export class GroqAiProvider extends AiProvider {
               Authorization: `Bearer ${this.cfApiToken}`,
               'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ prompt, steps: 4, seed: Date.now() % 1_000_000 + i }),
+            // FLUX.1 schnell refuse toute propriété inconnue (code 5006 sur
+            // « seed », vu en production le 2026-12-20) : prompt et steps
+            // seulement, la variété vient d'une variante de prompt par image.
+            body: JSON.stringify({
+              prompt: i === 0 ? prompt : `${prompt} Variation ${i + 1} : composition différente.`,
+              steps: 4,
+            }),
             signal: AbortSignal.timeout(60_000),
           },
         );

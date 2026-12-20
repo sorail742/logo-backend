@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 import { SLOGAN_KINDS, SLOGAN_TONES } from '../../shared/ai-schemas';
 
@@ -46,6 +46,11 @@ export class UpdateSloganDto {
   isChosen?: boolean;
 
   @ApiPropertyOptional({ description: 'Retouche du texte' })
+  // Texte relu = texte stocké et affiché avec le logo : blancs réduits,
+  // espaces seuls refusés (Length ne voit plus la longueur brute).
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value,
+  )
   @IsOptional()
   @IsString()
   @Length(2, 300)

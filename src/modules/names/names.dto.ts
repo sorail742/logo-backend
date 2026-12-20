@@ -14,15 +14,36 @@ import {
   MaxLength,
 } from 'class-validator';
 
+/** Texte relu = texte envoyé au fournisseur : blancs réduits partout. */
+const normalizeText = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
+
+/** Texte optionnel : espaces seuls = champ absent. */
+const normalizeOptionalText = ({ value }: { value: unknown }) => {
+  const normalized = normalizeText({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
+/** Listes de l'essai public : entrées normalisées, vides et doublons (casse ignorée) retirés. */
+const normalizeTags = ({ value }: { value: unknown }) => {
+  if (!Array.isArray(value)) return value;
+  const seen = new Set<string>();
+  return value
+    .map((item) => (typeof item === 'string' ? item.trim().replace(/\s+/g, ' ') : item))
+    .filter((item) => {
+      if (typeof item !== 'string' || item === '') return typeof item !== 'string';
+      const key = item.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+};
+
 export class GenerateNamesDto {
   @ApiPropertyOptional({ example: 'plus court', description: 'Retour pour relancer (NOM-13)' })
   // Retour de relance relu = retour envoyé au fournisseur : blancs
   // réduits, espaces seuls = aucun retour (pas d'instruction vide).
-  @Transform(({ value }) => {
-    if (typeof value !== 'string') return value;
-    const text = value.trim().replace(/\s+/g, ' ');
-    return text === '' ? undefined : text;
-  })
+  @Transform(normalizeOptionalText)
   @IsOptional()
   @IsString()
   @MaxLength(200)
@@ -89,17 +110,20 @@ export class PublicNameTryDto {
   entityType: EntityType;
 
   @ApiProperty()
+  @Transform(normalizeText)
   @IsString()
   @Length(1, 120)
   sector: string;
 
   @ApiPropertyOptional({ description: 'Mission en une phrase ; à défaut, les mots-clés' })
+  @Transform(normalizeOptionalText)
   @IsOptional()
   @IsString()
   @MaxLength(500)
   mission?: string;
 
   @ApiPropertyOptional({ type: [String] })
+  @Transform(normalizeTags)
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(10)
@@ -108,6 +132,7 @@ export class PublicNameTryDto {
   values?: string[];
 
   @ApiPropertyOptional({ type: [String], description: 'Mots-clés du formulaire d’essai' })
+  @Transform(normalizeTags)
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(10)

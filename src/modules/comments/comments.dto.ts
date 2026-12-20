@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
@@ -13,6 +13,10 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+
+/** Texte relu tel quel dans le fil : bords retirés, paragraphes internes conservés. */
+const trimBody = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 /**
  * Éléments commentables (COL-02) ; PROJECT et KIT pour les échanges généraux, DESIGN pour une
@@ -53,6 +57,7 @@ export class CreateCommentDto {
   @IsUUID()
   targetId!: string;
 
+  @Transform(trimBody)
   @IsString()
   @MinLength(1)
   @MaxLength(2000)
