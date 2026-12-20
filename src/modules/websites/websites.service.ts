@@ -25,7 +25,7 @@ import { parseSiteContent, SITE_SLUG } from '../../render/site-schema';
 import { emailSignatureDataSchema } from '../../render/email-signature';
 import { NotificationsService } from '../notifications/notifications.service';
 import { WebsiteRenderService, type SiteBrand, type SiteRecord } from './website-render.service';
-import type { AddWebsiteMediaDto, SiteMessageDto, UpdateWebsiteDto } from './websites.dto';
+import { normalizeSiteSlug, type AddWebsiteMediaDto, type SiteMessageDto, type UpdateWebsiteDto } from './websites.dto';
 
 /** Images téléversées par site, et taille maximale de chacune. */
 export const MAX_SITE_MEDIA = 24;
@@ -458,7 +458,7 @@ export class WebsitesService {
   }
 
   private async checkSlug(raw: string, siteId: string) {
-    const slug = raw.trim().toLowerCase();
+    const slug = normalizeSiteSlug(raw) as string;
     if (!SITE_SLUG.test(slug) || RESERVED_SLUGS.has(slug)) {
       throw new BadRequestException({
         message: 'Adresse invalide : 3 à 48 lettres minuscules, chiffres ou tirets',

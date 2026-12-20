@@ -19,6 +19,17 @@ import type { LogoStyle } from '../../render/color';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
+/** Couleur collée (« 0F766E », « #F59E0B ») : forme canonique #rrggbb. */
+const normalizeHex = (value: unknown) => {
+  if (typeof value !== 'string') return value;
+  const color = value.trim().toLowerCase();
+  return /^[0-9a-f]{6}$/.test(color) ? `#${color}` : color;
+};
+
+/** Palette : couleurs canoniques, doublons (casse incluse) retirés. */
+const normalizePalette = ({ value }: { value: unknown }) =>
+  Array.isArray(value) ? [...new Set(value.map(normalizeHex))] : value;
+
 export class GenerateLogosDto {
   @ApiProperty({ enum: LOGO_TYPES, description: 'LOGO-01' })
   @IsIn(LOGO_TYPES)
@@ -37,6 +48,7 @@ export class GenerateLogosDto {
     example: ['#0f766e', '#f59e0b'],
     description: '2 à 4 couleurs ; sinon palette proposée selon le style (LOGO-03)',
   })
+  @Transform(normalizePalette)
   @IsOptional()
   @IsArray()
   @ArrayMinSize(2)
@@ -80,6 +92,7 @@ export class ImportLogoDto {
   @ApiPropertyOptional({
     description: 'Palette extraite par le front ; sinon extraite ici (LOGO-07)',
   })
+  @Transform(normalizePalette)
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(4)

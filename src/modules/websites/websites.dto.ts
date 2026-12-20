@@ -13,6 +13,18 @@ import {
   ValidateIf,
 } from 'class-validator';
 
+/** Adresse publique canonique : accents retirés, séparateurs en tirets simples. */
+export function normalizeSiteSlug(value: unknown): unknown {
+  return typeof value === 'string'
+    ? value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+    : value;
+}
+
 /** Modification du site : contenu (validé par le schéma partagé avec le rendu), adresse, logo. */
 export class UpdateWebsiteDto {
   @ApiPropertyOptional({ description: 'Contenu complet du site (sections, couleurs, polices…)' })
@@ -22,6 +34,7 @@ export class UpdateWebsiteDto {
 
   @ApiPropertyOptional({ description: 'Adresse publique : /site/<slug>' })
   @IsOptional()
+  @Transform(({ value }) => normalizeSiteSlug(value))
   @IsString()
   @MaxLength(48)
   slug?: string;

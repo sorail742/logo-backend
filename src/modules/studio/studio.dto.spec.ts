@@ -19,6 +19,16 @@ describe('palette de génération d’images', () => {
     expect(await validate(dto)).toHaveLength(0);
   });
 
+  it('normalise les couleurs collées sans dièse ni casse canonique', async () => {
+    const dto = plainToInstance(GenerateStudioImagesDto, {
+      ...base,
+      prompt: 'logo vert',
+      palette: [' 0F6B5C ', '#F2B705'],
+    });
+    expect(dto.palette).toEqual(['#0f6b5c', '#f2b705']);
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
   it('refuse une palette réduite à une seule couleur distincte', async () => {
     const dto = plainToInstance(GenerateStudioImagesDto, {
       ...base,

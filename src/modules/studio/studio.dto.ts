@@ -122,7 +122,15 @@ export class GenerateStudioImagesDto {
   // Une palette réduite à une seule couleur distincte est refusée (min 2).
   @Transform(({ value }) =>
     Array.isArray(value)
-      ? [...new Set(value.map((c) => (typeof c === 'string' ? c.toLowerCase() : c)))]
+      ? [
+          ...new Set(
+            value.map((c) => {
+              if (typeof c !== 'string') return c;
+              const color = c.trim().toLowerCase();
+              return /^[0-9a-f]{6}$/.test(color) ? `#${color}` : color;
+            }),
+          ),
+        ]
       : value,
   )
   @IsOptional()

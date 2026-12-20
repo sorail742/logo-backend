@@ -11,6 +11,21 @@ const normalizeEmail = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toLowerCase() : value;
 
 /** Code TOTP (6 chiffres) ou code de secours (8 caractères, tiret facultatif). */
+/** Code collé depuis l'application d'authentification (« 123 456 ») : espaces retirés. */
+const normalizeCode = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.replace(/\s/g, '') : value;
+
+/** Téléphone collé avec espaces/tirets/points (« +224 624-28-48-74 ») : forme E.164. */
+const normalizePhone = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.replace(/[\s.()-]/g, '') : value;
+
+/** Locale collée (« FR », « fr-FR », « en_US ») : sous-tag primaire en minuscules, espaces seuls = absente. */
+const normalizeLocale = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const locale = value.trim().toLowerCase().split(/[-_]/)[0];
+  return locale === '' ? undefined : locale;
+};
+
 const TOTP_OR_BACKUP_CODE = /^(\s*\d{3}\s?\d{3}\s*|[0-9a-z]{4}-?[0-9a-z]{4})$/i;
 
 export class RegisterDto {
@@ -32,6 +47,7 @@ export class RegisterDto {
   fullName: string;
 
   @ApiPropertyOptional({ default: 'fr', enum: ['fr', 'en'] })
+  @Transform(normalizeLocale)
   @IsOptional()
   @Matches(/^(fr|en)$/)
   locale?: string;
@@ -94,18 +110,21 @@ export class ResetPasswordDto {
 
 export class TotpCodeDto {
   @ApiProperty({ example: '123456' })
+  @Transform(normalizeCode)
   @Matches(/^\d{6}$/)
   code: string;
 }
 
 export class OtpRequestDto {
   @ApiProperty({ example: '+224620000000' })
+  @Transform(normalizePhone)
   @Matches(/^\+\d{8,15}$/)
   phone: string;
 }
 
 export class OtpVerifyDto extends OtpRequestDto {
   @ApiProperty()
+  @Transform(normalizeCode)
   @Matches(/^\d{6}$/)
   code: string;
 }

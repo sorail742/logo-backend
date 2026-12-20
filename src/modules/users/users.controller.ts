@@ -6,6 +6,20 @@ import { IsOptional, IsString, IsUrl, Length, Matches } from 'class-validator';
 /** Même règle qu'à l'inscription : blancs du nom réduits avant stockage. */
 const normalizeName = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
+
+/** Même règle qu'à l'inscription : « FR »/« fr-FR » acceptés, espaces seuls = champ absent. */
+const normalizeLocale = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const locale = value.trim().toLowerCase().split(/[-_]/)[0];
+  return locale === '' ? undefined : locale;
+};
+
+/** Code pays collé en minuscules (« gn ») : forme ISO majuscule, espaces seuls = champ absent. */
+const normalizeCountry = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const country = value.trim().toUpperCase();
+  return country === '' ? undefined : country;
+};
 import type { AuthUser } from '../../common/auth-user';
 import { CurrentUser } from '../../common/decorators';
 import { UsersService } from './users.service';
@@ -24,11 +38,13 @@ export class UpdateMeDto {
   avatarUrl?: string;
 
   @ApiPropertyOptional({ enum: ['fr', 'en'] })
+  @Transform(normalizeLocale)
   @IsOptional()
   @Matches(/^(fr|en)$/)
   locale?: string;
 
   @ApiPropertyOptional({ example: 'GN', description: 'Code pays ISO 3166-1 alpha-2' })
+  @Transform(normalizeCountry)
   @IsOptional()
   @Matches(/^[A-Z]{2}$/)
   country?: string;
