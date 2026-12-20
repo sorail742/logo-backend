@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IMAGE_ASPECTS, IMAGE_STYLES } from '../../shared/ai-schemas';
+import { IMAGE_ASPECTS, IMAGE_FORMATS, IMAGE_STYLES } from '../../shared/ai-schemas';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -12,6 +12,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -101,6 +102,18 @@ export class GenerateStudioImagesDto {
 
   @IsIn(IMAGE_ASPECTS)
   aspect!: (typeof IMAGE_ASPECTS)[number];
+
+  @ApiPropertyOptional({ description: 'Format du design (main IA) ; le brief s y adapte' })
+  @IsOptional()
+  @IsIn(IMAGE_FORMATS)
+  format?: (typeof IMAGE_FORMATS)[number];
+
+  @ApiPropertyOptional({ description: 'Nombre d images (1 = main IA façon Canva, 4 = lot Studio)' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(4)
+  count?: number;
 
   @ApiPropertyOptional({ description: 'Couleurs (#rrggbb) ; par défaut, celles du logo favori' })
   // Même couleur répétée (casse différente incluse) : un seul exemplaire,

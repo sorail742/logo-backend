@@ -108,6 +108,13 @@ export class SaveVersionDto {
   spec: Record<string, unknown>;
 
   @ApiPropertyOptional({ example: 'Version validée par le bureau', description: 'LOGO-13' })
+  // Étiquette relue dans la liste des versions : blancs réduits,
+  // espaces seuls = aucune étiquette (pas un libellé vide affiché).
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const text = value.trim().replace(/\s+/g, ' ');
+    return text === '' ? undefined : text;
+  })
   @IsOptional()
   @IsString()
   @MaxLength(60)
