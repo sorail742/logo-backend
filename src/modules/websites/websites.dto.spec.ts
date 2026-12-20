@@ -1,8 +1,22 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { AddWebsiteMediaDto, SiteMessageDto } from './websites.dto';
+import { AddWebsiteMediaDto, SiteMessageDto, UpdateWebsiteDto } from './websites.dto';
 
 const dataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+
+describe('adresse publique du site', () => {
+  it('normalise accents, majuscules et séparateurs collés', async () => {
+    const dto = plainToInstance(UpdateWebsiteDto, { slug: '  Café__Conakry ! ' });
+    expect(dto.slug).toBe('cafe-conakry');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('une adresse faite de séparateurs devient vide, refusée par le service', async () => {
+    const dto = plainToInstance(UpdateWebsiteDto, { slug: ' -- !! ' });
+    expect(dto.slug).toBe('');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+});
 
 describe('texte alternatif des images de site', () => {
   it('réduit les blancs internes avant validation', async () => {

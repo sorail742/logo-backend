@@ -33,6 +33,13 @@ const HEX = /^#[0-9A-Fa-f]{6}$/;
 const normalizeName = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
 
+/** Couleur collée (« 0B3D91 », « #0B3D91 ») : forme canonique #rrggbb. */
+const normalizeHex = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const color = value.trim().toLowerCase();
+  return /^[0-9a-f]{6}$/.test(color) ? `#${color}` : color;
+};
+
 /** Nom facultatif : espaces seuls = champ absent. */
 const normalizeOptionalName = ({ value }: { value: unknown }) => {
   const normalized = normalizeName({ value });
@@ -60,6 +67,7 @@ export class CreateApparelDesignDto {
   technique: PrintTechnique;
 
   @ApiProperty({ example: '#0B3D91' })
+  @Transform(normalizeHex)
   @Matches(HEX)
   garmentColor: string;
 }
@@ -84,6 +92,7 @@ export class UpdateApparelDesignDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(normalizeHex)
   @Matches(HEX)
   garmentColor?: string;
 }

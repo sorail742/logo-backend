@@ -182,3 +182,19 @@ describe('libellés d’administration textile', () => {
     expect(await validate(preset)).not.toHaveLength(0);
   });
 });
+
+describe('couleur du vêtement', () => {
+  it('normalise une couleur collée, création et mise à jour', async () => {
+    const created = plainToInstance(CreateApparelDesignDto, {
+      ...base,
+      name: 'Maillot domicile',
+      garmentColor: ' 0B3D91 ',
+    });
+    expect(created.garmentColor).toBe('#0b3d91');
+    expect(await validate(created)).toHaveLength(0);
+
+    const updated = plainToInstance(UpdateApparelDesignDto, { garmentColor: '#F2B705' });
+    expect(updated.garmentColor).toBe('#f2b705');
+    expect(await validate(updated)).toHaveLength(0);
+  });
+});

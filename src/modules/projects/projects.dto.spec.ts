@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { BriefDto, CreateProjectDto, UpdateProjectDto } from './projects.dto';
+import { BriefDto, CreateProjectDto, ListProjectsDto, UpdateProjectDto } from './projects.dto';
 
 const base = {
   sector: 'Éducation',
@@ -63,5 +63,19 @@ describe('titre de projet et nom existant', () => {
     expect(dto.title).toBe('');
     expect(dto.existingName).toBeUndefined();
     expect((await validate(dto)).length).toBeGreaterThan(0);
+  });
+});
+
+describe('recherche de projets', () => {
+  it('réduit les blancs de la recherche comme le titre stocké', async () => {
+    const dto = plainToInstance(ListProjectsDto, { q: '  Projet\n  jeunesse\t' });
+    expect(dto.q).toBe('Projet jeunesse');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('traite une recherche d’espaces seuls comme aucun filtre', async () => {
+    const dto = plainToInstance(ListProjectsDto, { q: '   \n\t ' });
+    expect(dto.q).toBeUndefined();
+    expect(await validate(dto)).toHaveLength(0);
   });
 });

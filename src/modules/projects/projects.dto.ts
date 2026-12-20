@@ -77,6 +77,10 @@ export class ListProjectsDto extends CursorPaginationDto {
   status?: ProjectStatus;
 
   @ApiPropertyOptional({ description: 'Recherche dans le titre' })
+  // Titre stocké normalisé : la recherche l'est aussi, sinon un
+  // copier-coller avec retours ligne ou blancs multiples ne trouve
+  // rien ; une recherche d'espaces seuls = aucun filtre.
+  @Transform(normalizeOptionalText)
   @IsOptional()
   @IsString()
   @MaxLength(100)
