@@ -16,6 +16,13 @@ import {
 
 export class GenerateNamesDto {
   @ApiPropertyOptional({ example: 'plus court', description: 'Retour pour relancer (NOM-13)' })
+  // Retour de relance relu = retour envoyé au fournisseur : blancs
+  // réduits, espaces seuls = aucun retour (pas d'instruction vide).
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const text = value.trim().replace(/\s+/g, ' ');
+    return text === '' ? undefined : text;
+  })
   @IsOptional()
   @IsString()
   @MaxLength(200)

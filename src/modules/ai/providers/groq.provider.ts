@@ -140,7 +140,7 @@ export class GroqAiProvider extends AiProvider {
             signal: AbortSignal.timeout(60_000),
           },
         );
-        if (!res.ok) throw new Error(`Cloudflare HTTP ${res.status}`);
+        if (!res.ok) throw new Error(`Cloudflare HTTP ${res.status}${await providerErrorDetail(res, [this.cfAccountId, this.cfApiToken])}`);
         const data = (await res.json()) as { result?: { image?: string } };
         if (!data.result?.image) throw new Error('Cloudflare : réponse sans image');
         images.push({
@@ -207,7 +207,7 @@ export class GroqAiProvider extends AiProvider {
         }),
         signal: AbortSignal.timeout(15_000),
       });
-      if (!res.ok) throw new Error(`Groq HTTP ${res.status}`);
+      if (!res.ok) throw new Error(`Groq HTTP ${res.status}${await providerErrorDetail(res, [this.apiKey])}`);
       const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
       const content = data.choices?.[0]?.message?.content;
       const parsed: unknown = content ? JSON.parse(content) : null;
@@ -250,7 +250,7 @@ export class GroqAiProvider extends AiProvider {
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      if (!res.ok) throw new Error(`Groq HTTP ${res.status}`);
+      if (!res.ok) throw new Error(`Groq HTTP ${res.status}${await providerErrorDetail(res, [this.apiKey])}`);
       const data = (await res.json()) as {
         choices?: { message?: { content?: string } }[];
         usage?: { prompt_tokens?: number; completion_tokens?: number };
@@ -271,6 +271,45 @@ export class GroqAiProvider extends AiProvider {
       );
       return fallback();
     }
+  }
+}
+
+/**
+ * Détail d'erreur sûr pour les logs serveur : code et message du
+ * fournisseur (Cloudflare `errors[]`, Groq `error.message`), tronqués,
+ * secrets et identifiants retirés. Sans cela, les logs Render ne disent
+ * que « HTTP 403 » et la cause du repli démonstration reste invisible.
+ */
+async function providerErrorDetail(
+  res: Response,
+  secrets: (string | undefined)[],
+): Promise<string> {
+  try {
+    if (typeof res.text !== 'function') return '';
+    const body = (await res.text()).slice(0, 2000);
+    let detail = '';
+    try {
+      const parsed = JSON.parse(body) as {
+        errors?: { code?: unknown; message?: unknown }[];
+        error?: { code?: unknown; message?: unknown } | string;
+      };
+      const first = Array.isArray(parsed.errors) ? parsed.errors[0] : undefined;
+      const err = typeof parsed.error === 'object' ? parsed.error : undefined;
+      const code = first?.code ?? err?.code;
+      const message = first?.message ?? err?.message ?? (typeof parsed.error === 'string' ? parsed.error : undefined);
+      detail = [code !== undefined ? `code ${String(code)}` : '', typeof message === 'string' ? message : '']
+        .filter(Boolean)
+        .join(' : ');
+    } catch {
+      detail = body.replace(/\s+/g, ' ').trim();
+    }
+    for (const secret of secrets) {
+      if (secret) detail = detail.split(secret).join('[retiré]');
+    }
+    detail = detail.replace(/[A-Za-z0-9_-]{32,}/g, '[retiré]').slice(0, 300).trim();
+    return detail ? ` (${detail})` : '';
+  } catch {
+    return '';
   }
 }
 

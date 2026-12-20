@@ -111,9 +111,15 @@ export class StudioImagesService {
     const colors = (logo?.versions[0]?.spec as { colors?: Record<string, string> } | undefined)
       ?.colors;
     const palette = colors
-      ? [colors.primary, colors.secondary, colors.text, colors.background].filter(
-          (c): c is string => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c),
-        )
+      ? [
+          ...new Set(
+            [colors.primary, colors.secondary, colors.text, colors.background]
+              .filter(
+                (c): c is string => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c),
+              )
+              .map((c) => c.toLowerCase()),
+          ),
+        ]
       : [];
     return palette.length >= 2 ? palette : DEFAULT_PALETTE;
   }

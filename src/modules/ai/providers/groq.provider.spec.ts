@@ -110,6 +110,31 @@ describe('GroqAiProvider', () => {
     expect(result.demo).toBe(true);
   });
 
+  it('erreur Cloudflare : cause journalisée sans secret, repli démonstration', async () => {
+    const { Logger } = await import('@nestjs/common');
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    global.fetch = jest.fn(async (url: string) =>
+      url.includes('api.groq.com')
+        ? { ok: false, status: 500, text: async () => '' }
+        : {
+            ok: false,
+            status: 403,
+            text: async () =>
+              JSON.stringify({
+                errors: [{ code: 10000, message: 'Authentication error for account acc123 cf_token' }],
+              }),
+          },
+    ) as unknown as typeof fetch;
+    const result = await provider('gsk_test', true).generateImages(imageInput);
+    expect(result.provider).toBe('mock');
+    const logged = warn.mock.calls.map((c) => String(c[0])).join(' ');
+    expect(logged).toContain('Cloudflare HTTP 403');
+    expect(logged).toContain('code 10000');
+    expect(logged).toContain('Authentication error');
+    expect(logged).not.toContain('acc123');
+    expect(logged).not.toContain('cf_token');
+  });
+
   it('images avec clés Cloudflare : FLUX renvoie les images décodées', async () => {
     const png = Buffer.from('fake-image-bytes').toString('base64');
     // 1er appel : expansion du prompt par Groq ; ensuite FLUX par image.
