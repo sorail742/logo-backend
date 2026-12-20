@@ -104,6 +104,17 @@ export class JobsController {
     @Query('withoutProvider') withoutProvider?: string,
     @Query('withSize') withSize?: string,
     @Query('withoutSize') withoutSize?: string,
+    @Query('withFinishedAt') withFinishedAt?: string,
+    @Query('withoutFinishedAt') withoutFinishedAt?: string,
+    @Query('withStartedAt') withStartedAt?: string,
+    @Query('withoutStartedAt') withoutStartedAt?: string,
+    @Query('withCreatedAt') withCreatedAt?: string,
+    @Query('withoutCreatedAt') withoutCreatedAt?: string,
+    @Query('withCost') withCost?: string,
+    @Query('withoutCost') withoutCost?: string,
+    @Query('incoherentDates') incoherentDates?: string,
+    @Query('coherentDates') coherentDates?: string,
+    @Query('withMimeType') withMimeType?: string,
   ) {
     const parsed = limit === undefined ? undefined : Number(limit);
     if (parsed !== undefined && (!Number.isInteger(parsed) || parsed < 1 || parsed > 24)) {
@@ -240,6 +251,39 @@ export class JobsController {
     if (withoutSize !== undefined && withoutSize !== 'true' && withoutSize !== 'false') {
       throw new BadRequestException('withoutSize doit valoir true ou false');
     }
+    if (withFinishedAt !== undefined && withFinishedAt !== 'true' && withFinishedAt !== 'false') {
+      throw new BadRequestException('withFinishedAt doit valoir true ou false');
+    }
+    if (withoutFinishedAt !== undefined && withoutFinishedAt !== 'true' && withoutFinishedAt !== 'false') {
+      throw new BadRequestException('withoutFinishedAt doit valoir true ou false');
+    }
+    if (withStartedAt !== undefined && withStartedAt !== 'true' && withStartedAt !== 'false') {
+      throw new BadRequestException('withStartedAt doit valoir true ou false');
+    }
+    if (withoutStartedAt !== undefined && withoutStartedAt !== 'true' && withoutStartedAt !== 'false') {
+      throw new BadRequestException('withoutStartedAt doit valoir true ou false');
+    }
+    if (withCreatedAt !== undefined && withCreatedAt !== 'true' && withCreatedAt !== 'false') {
+      throw new BadRequestException('withCreatedAt doit valoir true ou false');
+    }
+    if (withoutCreatedAt !== undefined && withoutCreatedAt !== 'true' && withoutCreatedAt !== 'false') {
+      throw new BadRequestException('withoutCreatedAt doit valoir true ou false');
+    }
+    if (withCost !== undefined && withCost !== 'true' && withCost !== 'false') {
+      throw new BadRequestException('withCost doit valoir true ou false');
+    }
+    if (withoutCost !== undefined && withoutCost !== 'true' && withoutCost !== 'false') {
+      throw new BadRequestException('withoutCost doit valoir true ou false');
+    }
+    if (incoherentDates !== undefined && incoherentDates !== 'true' && incoherentDates !== 'false') {
+      throw new BadRequestException('incoherentDates doit valoir true ou false');
+    }
+    if (coherentDates !== undefined && coherentDates !== 'true' && coherentDates !== 'false') {
+      throw new BadRequestException('coherentDates doit valoir true ou false');
+    }
+    if (withMimeType !== undefined && withMimeType !== 'true' && withMimeType !== 'false') {
+      throw new BadRequestException('withMimeType doit valoir true ou false');
+    }
     const search = q?.trim();
     if (search !== undefined && search.length > 80) {
       throw new BadRequestException('q doit faire 80 caractères au plus');
@@ -288,6 +332,17 @@ export class JobsController {
       withoutProvider: withoutProvider === 'true',
       withSize: withSize === 'true',
       withoutSize: withoutSize === 'true',
+      withFinishedAt: withFinishedAt === 'true',
+      withoutFinishedAt: withoutFinishedAt === 'true',
+      withStartedAt: withStartedAt === 'true',
+      withoutStartedAt: withoutStartedAt === 'true',
+      withCreatedAt: withCreatedAt === 'true',
+      withoutCreatedAt: withoutCreatedAt === 'true',
+      withCost: withCost === 'true',
+      withoutCost: withoutCost === 'true',
+      incoherentDates: incoherentDates === 'true',
+      coherentDates: coherentDates === 'true',
+      withMimeType: withMimeType === 'true',
     });
   }
 
@@ -361,6 +416,7 @@ export class JobsController {
       canDownload: ws.canDownload,
     });
     res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Length', String(data.length));
     // inline pour l'aperçu/Studio, attachment quand l'utilisateur télécharge :
     // le navigateur enregistre alors le fichier sous son nom parlant.
     const disposition = download === 'true' ? 'attachment' : 'inline';
@@ -408,7 +464,10 @@ export class JobsController {
     if (body?.title !== null && typeof body?.title !== 'string') {
       throw new BadRequestException('title doit être un texte ou null');
     }
-    const title = typeof body.title === 'string' ? body.title.trim() : null;
+    // Blancs internes (tabulations, retours ligne collés) réduits à un
+    // espace : le titre stocké est celui relu dans la grille, pas un refus.
+    const title =
+      typeof body.title === 'string' ? body.title.trim().replace(/\s+/g, ' ') : null;
     if (
       title !== null &&
       (title.length < 1 || title.length > 60 || [...title].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127))

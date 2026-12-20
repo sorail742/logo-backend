@@ -1,4 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IMAGE_ASPECTS, IMAGE_STYLES } from '../../shared/ai-schemas';
 import {
   ArrayMaxSize,
@@ -20,6 +21,11 @@ import {
 const THUMBNAIL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 
 export class CreateStudioDesignDto {
+  // Nom relu = nom stocké : blancs réduits, espaces seuls refusés
+  // (MinLength ne voyait que la longueur brute).
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value,
+  )
   @IsString()
   @MinLength(1)
   @MaxLength(120)
@@ -40,6 +46,9 @@ export class CreateStudioDesignDto {
 
 export class UpdateStudioDesignDto {
   @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value,
+  )
   @IsString()
   @MinLength(1)
   @MaxLength(120)
@@ -77,6 +86,11 @@ export class ExportStudioDesignDto {
 
 /** Lot de 4 images pour le Studio (fournisseur IA ; démonstration générative par défaut). */
 export class GenerateStudioImagesDto {
+  // Espaces seuls refusés, blancs internes réduits : le prompt stocké et
+  // envoyé au fournisseur est exactement celui que l'utilisateur a relu.
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value,
+  )
   @IsString()
   @MinLength(3)
   @MaxLength(300)
@@ -89,6 +103,15 @@ export class GenerateStudioImagesDto {
   aspect!: (typeof IMAGE_ASPECTS)[number];
 
   @ApiPropertyOptional({ description: 'Couleurs (#rrggbb) ; par défaut, celles du logo favori' })
+  // Même couleur répétée (casse différente incluse) : un seul exemplaire,
+  // en minuscules — le brief envoyé au fournisseur ne gaspille pas
+  // d'emplacement et la palette relue est celle réellement utilisée.
+  // Une palette réduite à une seule couleur distincte est refusée (min 2).
+  @Transform(({ value }) =>
+    Array.isArray(value)
+      ? [...new Set(value.map((c) => (typeof c === 'string' ? c.toLowerCase() : c)))]
+      : value,
+  )
   @IsOptional()
   @IsArray()
   @ArrayMinSize(2)

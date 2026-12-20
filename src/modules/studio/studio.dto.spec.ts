@@ -1,0 +1,73 @@
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import {
+  CreateStudioDesignDto,
+  GenerateStudioImagesDto,
+  UpdateStudioDesignDto,
+} from './studio.dto';
+
+const base = { style: 'auto', aspect: 'square' };
+
+describe('palette de génération d’images', () => {
+  it('déduplique la même couleur répétée, casse différente incluse', async () => {
+    const dto = plainToInstance(GenerateStudioImagesDto, {
+      ...base,
+      prompt: 'logo vert',
+      palette: ['#0F6B5C', '#0f6b5c', '#F2B705'],
+    });
+    expect(dto.palette).toEqual(['#0f6b5c', '#f2b705']);
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('refuse une palette réduite à une seule couleur distincte', async () => {
+    const dto = plainToInstance(GenerateStudioImagesDto, {
+      ...base,
+      prompt: 'logo vert',
+      palette: ['#0F6B5C', '#0f6b5c'],
+    });
+    expect(dto.palette).toEqual(['#0f6b5c']);
+    expect(await validate(dto)).not.toHaveLength(0);
+  });
+});
+
+describe('prompt de génération d’images', () => {
+  it('refuse un prompt fait seulement d’espaces', async () => {
+    const dto = plainToInstance(GenerateStudioImagesDto, { ...base, prompt: '     ' });
+    expect(dto.prompt).toBe('');
+    expect(await validate(dto)).not.toHaveLength(0);
+  });
+
+  it('réduit les blancs internes avant validation et stockage', async () => {
+    const dto = plainToInstance(GenerateStudioImagesDto, {
+      ...base,
+      prompt: '  logo\n\n  vert   et\tambre  ',
+    });
+    expect(dto.prompt).toBe('logo vert et ambre');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+});
+
+describe('nom de création Studio', () => {
+  const design = { format: 'post-square', doc: {} };
+
+  it('refuse un nom fait seulement d’espaces à la création comme au renommage', async () => {
+    const created = plainToInstance(CreateStudioDesignDto, { ...design, name: '   ' });
+    expect(created.name).toBe('');
+    expect(await validate(created)).not.toHaveLength(0);
+    const renamed = plainToInstance(UpdateStudioDesignDto, { name: '\n\t ' });
+    expect(renamed.name).toBe('');
+    expect(await validate(renamed)).not.toHaveLength(0);
+  });
+
+  it('réduit les blancs internes avant validation et stockage', async () => {
+    const created = plainToInstance(CreateStudioDesignDto, {
+      ...design,
+      name: '  Logo\n\n  vert   et\tambre  ',
+    });
+    expect(created.name).toBe('Logo vert et ambre');
+    expect(await validate(created)).toHaveLength(0);
+    const renamed = plainToInstance(UpdateStudioDesignDto, { name: ' Affiche\n concert ' });
+    expect(renamed.name).toBe('Affiche concert');
+    expect(await validate(renamed)).toHaveLength(0);
+  });
+});

@@ -372,6 +372,17 @@ export class JobsService implements OnModuleInit {
       withoutProvider,
       withSize,
       withoutSize,
+      withFinishedAt,
+      withoutFinishedAt,
+      withStartedAt,
+      withoutStartedAt,
+      withCreatedAt,
+      withoutCreatedAt,
+      withCost,
+      withoutCost,
+      incoherentDates,
+      coherentDates,
+      withMimeType,
     }: {
       canDownload?: boolean;
       limit?: number;
@@ -416,6 +427,17 @@ export class JobsService implements OnModuleInit {
       withoutProvider?: boolean;
       withSize?: boolean;
       withoutSize?: boolean;
+      withFinishedAt?: boolean;
+      withoutFinishedAt?: boolean;
+      withStartedAt?: boolean;
+      withoutStartedAt?: boolean;
+      withCreatedAt?: boolean;
+      withoutCreatedAt?: boolean;
+      withCost?: boolean;
+      withoutCost?: boolean;
+      incoherentDates?: boolean;
+      coherentDates?: boolean;
+      withMimeType?: boolean;
     } = {},
   ) {
     // « Voir plus » de l'historique : borné côté serveur, jamais de lecture sans limite.
@@ -580,7 +602,7 @@ export class JobsService implements OnModuleInit {
       // (« favoris d'abord », « plus anciennes » sur le balayage borné).
       orderBy: { createdAt: 'desc' },
       // « Avec palette » : même balayage borné, la palette vit dans l'input JSON.
-      take: needle || favoriteIds || withPalette || withoutPalette || withStyle || withoutStyle || multipleImages || singleImage || allFavorites || allTitled || partiallyFavorites || partiallyTitled || nonSquare || nonPortrait || nonLandscape || richPalette || simplePalette || detailedPrompt || concisePrompt || withoutPrompt || withPrompt || withAspect || withoutAspect || withDimensions || withoutDimensions || withDuration || withoutDuration || withProvider || withoutProvider || withSize || withoutSize || paletteFilter || withTitle || withoutTitle || oldestFirst || fastestFirst || slowestFirst || cheapestFirst || priciestFirst || largestFirst || smallestFirst || resolutionFirst || titleFirst || mostImagesFirst || fewestImagesFirst || mostFavoritesFirst || fewestFavoritesFirst || mostTitledFirst || fewestTitledFirst || mostColorsFirst || fewestColorsFirst || widestFirst || tallestFirst || narrowestFirst || shortestFirst || mostSquareFirst || leastSquareFirst || longestPromptFirst || shortestPromptFirst ? 100 : take,
+      take: needle || favoriteIds || withPalette || withoutPalette || withStyle || withoutStyle || multipleImages || singleImage || allFavorites || allTitled || partiallyFavorites || partiallyTitled || nonSquare || nonPortrait || nonLandscape || richPalette || simplePalette || detailedPrompt || concisePrompt || withoutPrompt || withPrompt || withAspect || withoutAspect || withDimensions || withoutDimensions || withDuration || withoutDuration || withProvider || withoutProvider || withSize || withoutSize || withFinishedAt || withoutFinishedAt || withStartedAt || withoutStartedAt || withCreatedAt || withoutCreatedAt || withCost || withoutCost || incoherentDates || coherentDates || withMimeType || paletteFilter || withTitle || withoutTitle || oldestFirst || fastestFirst || slowestFirst || cheapestFirst || priciestFirst || largestFirst || smallestFirst || resolutionFirst || titleFirst || mostImagesFirst || fewestImagesFirst || mostFavoritesFirst || fewestFavoritesFirst || mostTitledFirst || fewestTitledFirst || mostColorsFirst || fewestColorsFirst || widestFirst || tallestFirst || narrowestFirst || shortestFirst || mostSquareFirst || leastSquareFirst || longestPromptFirst || shortestPromptFirst ? 100 : take,
       select: { id: true, input: true, result: true, provider: true, costCredits: true, startedAt: true, finishedAt: true, createdAt: true },
     });
     // Recherche aussi dans les titres personnalisés (« Affiche finale ») :
@@ -593,7 +615,9 @@ export class JobsService implements OnModuleInit {
     const titleById = new Map<string, string>();
     // Poids réels des images des lots balayés, pour les tris par poids.
     const sizeById = new Map<string, number>();
-    if (needle || withTitle || withoutTitle || allTitled || partiallyTitled || largestFirst || smallestFirst || titleFirst || mostTitledFirst || fewestTitledFirst || withSize || withoutSize) {
+    // Assets au type de fichier connu (PNG/JPEG/WebP assaini).
+    const mimeTypeIds = new Set<string>();
+    if (needle || withTitle || withoutTitle || allTitled || partiallyTitled || largestFirst || smallestFirst || titleFirst || mostTitledFirst || fewestTitledFirst || withSize || withoutSize || withMimeType) {
       const assetIds = [
         ...new Set(
           scanned.flatMap((job) => {
@@ -613,7 +637,7 @@ export class JobsService implements OnModuleInit {
             kind: 'GENERATED',
             tags: { hasEvery: [`project:${projectId}`] },
           },
-          select: { id: true, tags: true, sizeBytes: true },
+          select: { id: true, tags: true, sizeBytes: true, mimeType: true },
           take: 500,
         });
         for (const asset of titled) {
@@ -628,6 +652,8 @@ export class JobsService implements OnModuleInit {
           ) {
             sizeById.set(asset.id, asset.sizeBytes);
           }
+          // Même assainissement que l'affichage : PNG, JPEG ou WebP.
+          if (sanitizeMimeType(asset.mimeType)) mimeTypeIds.add(asset.id);
         }
       }
     }
@@ -641,7 +667,7 @@ export class JobsService implements OnModuleInit {
       );
     };
     const jobs =
-      needle || favoriteIds || withPalette || withoutPalette || withStyle || withoutStyle || multipleImages || singleImage || allFavorites || allTitled || partiallyFavorites || partiallyTitled || nonSquare || nonPortrait || nonLandscape || richPalette || simplePalette || detailedPrompt || concisePrompt || withoutPrompt || withPrompt || withAspect || withoutAspect || withDimensions || withoutDimensions || withDuration || withoutDuration || withProvider || withoutProvider || withSize || withoutSize || paletteFilter || withTitle || withoutTitle || oldestFirst || fastestFirst || slowestFirst || cheapestFirst || priciestFirst || largestFirst || smallestFirst || resolutionFirst || titleFirst || mostImagesFirst || fewestImagesFirst || mostFavoritesFirst || fewestFavoritesFirst || mostTitledFirst || fewestTitledFirst || mostColorsFirst || fewestColorsFirst || widestFirst || tallestFirst || narrowestFirst || shortestFirst || mostSquareFirst || leastSquareFirst || longestPromptFirst || shortestPromptFirst
+      needle || favoriteIds || withPalette || withoutPalette || withStyle || withoutStyle || multipleImages || singleImage || allFavorites || allTitled || partiallyFavorites || partiallyTitled || nonSquare || nonPortrait || nonLandscape || richPalette || simplePalette || detailedPrompt || concisePrompt || withoutPrompt || withPrompt || withAspect || withoutAspect || withDimensions || withoutDimensions || withDuration || withoutDuration || withProvider || withoutProvider || withSize || withoutSize || withFinishedAt || withoutFinishedAt || withStartedAt || withoutStartedAt || withCreatedAt || withoutCreatedAt || withCost || withoutCost || incoherentDates || coherentDates || withMimeType || paletteFilter || withTitle || withoutTitle || oldestFirst || fastestFirst || slowestFirst || cheapestFirst || priciestFirst || largestFirst || smallestFirst || resolutionFirst || titleFirst || mostImagesFirst || fewestImagesFirst || mostFavoritesFirst || fewestFavoritesFirst || mostTitledFirst || fewestTitledFirst || mostColorsFirst || fewestColorsFirst || widestFirst || tallestFirst || narrowestFirst || shortestFirst || mostSquareFirst || leastSquareFirst || longestPromptFirst || shortestPromptFirst
         ? scanned
             .filter((job) => {
               if (needle) {
@@ -747,6 +773,60 @@ export class JobsService implements OnModuleInit {
               if (withDuration && sanitizeDurationMs(job.startedAt, job.finishedAt) === null) return false;
               // Filtre « sans durée » : temps de génération inconnu ou invalide.
               if (withoutDuration && sanitizeDurationMs(job.startedAt, job.finishedAt) !== null) return false;
+              // Filtre « date de fin connue » : horodatage de fin réel et
+              // valide, même sans début exploitable (durée inconnue).
+              if (withFinishedAt && !(job.finishedAt instanceof Date && Number.isFinite(job.finishedAt.getTime()))) return false;
+              // Filtre « sans date de fin » : horodatage de fin absent ou
+              // invalide, à repérer sans le confondre avec un lot daté.
+              if (withoutFinishedAt && job.finishedAt instanceof Date && Number.isFinite(job.finishedAt.getTime())) return false;
+              // Filtre « date de début connue » : horodatage de début réel
+              // et valide, même sans fin exploitable (durée inconnue).
+              if (withStartedAt && !(job.startedAt instanceof Date && Number.isFinite(job.startedAt.getTime()))) return false;
+              // Filtre « sans date de début » : horodatage de début absent ou
+              // invalide, à repérer sans le confondre avec un lot daté.
+              if (withoutStartedAt && job.startedAt instanceof Date && Number.isFinite(job.startedAt.getTime())) return false;
+              // Filtre « date de création connue » : horodatage de création
+              // réel et valide, pour situer le lot dans le temps.
+              if (withCreatedAt && !(job.createdAt instanceof Date && Number.isFinite(job.createdAt.getTime()))) return false;
+              // Filtre « sans date de création » : horodatage de création
+              // absent ou invalide, à repérer sans le confondre avec un lot daté.
+              if (withoutCreatedAt && job.createdAt instanceof Date && Number.isFinite(job.createdAt.getTime())) return false;
+              // Filtre « coût connu » : coût réel en crédits entier et
+              // borné (0 à 1000, même assainissement que l'affichage),
+              // pour auditer la dépense sans valeur incohérente.
+              if (withCost && !(Number.isInteger(job.costCredits) && job.costCredits >= 0 && job.costCredits <= 1000)) return false;
+              // Filtre « coût inconnu » : coût absent ou incohérent
+              // (hors entier 0 à 1000), à repérer sans le confondre
+              // avec un lot gratuit ou auditable.
+              if (withoutCost && Number.isInteger(job.costCredits) && job.costCredits >= 0 && job.costCredits <= 1000) return false;
+              // Filtre « dates incohérentes » : fin antérieure au début
+              // (deux dates valides), lot à auditer plutôt qu'à présenter
+              // comme une génération normale.
+              if (incoherentDates) {
+                const started = job.startedAt ? new Date(job.startedAt).getTime() : NaN;
+                const finished = job.finishedAt ? new Date(job.finishedAt).getTime() : NaN;
+                if (!(Number.isFinite(started) && Number.isFinite(finished) && finished < started)) return false;
+              }
+              // Filtre « dates cohérentes » : début et fin valides avec
+              // fin postérieure ou égale au début, lot présentable
+              // comme une génération normale et auditable.
+              if (coherentDates) {
+                const started = job.startedAt ? new Date(job.startedAt).getTime() : NaN;
+                const finished = job.finishedAt ? new Date(job.finishedAt).getTime() : NaN;
+                if (!(Number.isFinite(started) && Number.isFinite(finished) && finished >= started)) return false;
+              }
+              // Filtre « type de fichier connu » : au moins une image
+              // PNG, JPEG ou WebP identifiée, prête à télécharger avec
+              // la bonne extension ; type absent ou inconnu écarté.
+              if (withMimeType) {
+                const images = (job.result as { images?: { assetId?: unknown }[] } | null)?.images;
+                const known =
+                  Array.isArray(images) &&
+                  images.some(
+                    (image) => typeof image.assetId === 'string' && mimeTypeIds.has(image.assetId),
+                  );
+                if (!known) return false;
+              }
               // Filtre « origine connue » : fournisseur réel identifié
               // (IA Cloudflare ou démonstration), jamais une valeur absente
               // ou inconnue présentée comme une vraie génération.
@@ -1666,9 +1746,17 @@ export class JobsService implements OnModuleInit {
     if (!canDownload) throw new ForbiddenException('Téléchargement non autorisé');
     const asset = await this.findProjectImage(projectId, assetId);
     const data = await this.storage.get(asset.storageKey);
+    // Jamais de fichier vide annoncé comme téléchargé, ni de type arbitraire
+    // venu de la base : seuls les formats réellement générés sortent, alignés
+    // sur l'extension du nom de fichier.
+    if (!data?.length) throw new NotFoundException('Image introuvable');
+    const contentType =
+      asset.mimeType === 'image/jpeg' || asset.mimeType === 'image/webp'
+        ? asset.mimeType
+        : 'image/png';
     return {
       data,
-      contentType: asset.mimeType || 'image/png',
+      contentType,
       name: await this.imageDownloadName(projectId, asset),
     };
   }

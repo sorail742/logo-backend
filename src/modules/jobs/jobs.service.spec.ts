@@ -754,6 +754,104 @@ describe('JobsService.recentImages', () => {
     const withoutSize = await service.recentImages('projet-1', { canDownload: false, withoutSize: true });
     expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
     expect(withoutSize.map((lot) => lot.id)).toEqual(['job-2', 'job-3']);
+    // « Date de fin connue » : seul le lot horodaté est retenu, même
+    // sans début (durée inconnue) ; fin absente écartée.
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', startedAt: null, finishedAt: new Date('2026-12-19T17:01:00Z'), createdAt: new Date('2026-12-19T17:00:00Z') },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', startedAt: null, finishedAt: null, createdAt: new Date('2026-12-19T16:00:00Z') },
+    ]);
+    const withFinishedAt = await service.recentImages('projet-1', { canDownload: false, withFinishedAt: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(withFinishedAt.map((lot) => lot.id)).toEqual(['job-1']);
+    // « Sans date de fin » : seul le lot sans horodatage de fin est retenu.
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', startedAt: null, finishedAt: new Date('2026-12-19T17:01:00Z'), createdAt: new Date('2026-12-19T17:00:00Z') },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', startedAt: null, finishedAt: null, createdAt: new Date('2026-12-19T16:00:00Z') },
+    ]);
+    const withoutFinishedAt = await service.recentImages('projet-1', { canDownload: false, withoutFinishedAt: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(withoutFinishedAt.map((lot) => lot.id)).toEqual(['job-2']);
+    // « Date de début connue » : seul le lot horodaté au début est
+    // retenu, même sans fin ; début absent écarté.
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', startedAt: new Date('2026-12-19T17:00:00Z'), finishedAt: null, createdAt: new Date('2026-12-19T17:00:00Z') },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', startedAt: null, finishedAt: new Date('2026-12-19T16:01:00Z'), createdAt: new Date('2026-12-19T16:00:00Z') },
+    ]);
+    const withStartedAt = await service.recentImages('projet-1', { canDownload: false, withStartedAt: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(withStartedAt.map((lot) => lot.id)).toEqual(['job-1']);
+    // « Sans date de début » : seul le lot sans début est retenu,
+    // même avec une fin datée ; début daté écarté.
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', startedAt: new Date('2026-12-19T17:00:00Z'), finishedAt: null, createdAt: new Date('2026-12-19T17:00:00Z') },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', startedAt: null, finishedAt: new Date('2026-12-19T16:01:00Z'), createdAt: new Date('2026-12-19T16:00:00Z') },
+    ]);
+    const withoutStartedAt = await service.recentImages('projet-1', { canDownload: false, withoutStartedAt: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(withoutStartedAt.map((lot) => lot.id)).toEqual(['job-2']);
+    // « Date de création connue » : seul le lot daté est retenu,
+    // création absente écartée.
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', startedAt: null, finishedAt: null, createdAt: new Date('2026-12-19T17:00:00Z') },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', startedAt: null, finishedAt: null, createdAt: null },
+    ]);
+    const withCreatedAt = await service.recentImages('projet-1', { canDownload: false, withCreatedAt: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(withCreatedAt.map((lot) => lot.id)).toEqual(['job-1']);
+    // « Sans date de création » : seul le lot sans horodatage est retenu.
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', startedAt: null, finishedAt: null, createdAt: new Date('2026-12-19T17:00:00Z') },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', startedAt: null, finishedAt: null, createdAt: null },
+    ]);
+    const withoutCreatedAt = await service.recentImages('projet-1', { canDownload: false, withoutCreatedAt: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(withoutCreatedAt.map((lot) => lot.id)).toEqual(['job-2']);
+    // « Coût connu » : seul le lot au coût entier borné est retenu.
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', costCredits: 3, startedAt: null, finishedAt: null, createdAt: new Date() },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', costCredits: 99999, startedAt: null, finishedAt: null, createdAt: new Date() },
+    ]);
+    const withCost = await service.recentImages('projet-1', { canDownload: false, withCost: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(withCost.map((lot) => lot.id)).toEqual(['job-1']);
+    // « Coût inconnu » : seul le lot au coût incohérent est retenu.
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', costCredits: 3, startedAt: null, finishedAt: null, createdAt: new Date() },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', costCredits: 99999, startedAt: null, finishedAt: null, createdAt: new Date() },
+    ]);
+    const withoutCost = await service.recentImages('projet-1', { canDownload: false, withoutCost: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(withoutCost.map((lot) => lot.id)).toEqual(['job-2']);
+    // « Dates incohérentes » : seul le lot fini avant son début est retenu.
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', costCredits: 3, startedAt: new Date('2026-12-20T10:00:00Z'), finishedAt: new Date('2026-12-20T10:01:00Z'), createdAt: new Date() },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', costCredits: 3, startedAt: new Date('2026-12-20T10:01:00Z'), finishedAt: new Date('2026-12-20T10:00:00Z'), createdAt: new Date() },
+    ]);
+    const incoherentDates = await service.recentImages('projet-1', { canDownload: false, incoherentDates: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(incoherentDates.map((lot) => lot.id)).toEqual(['job-2']);
+    // « Dates cohérentes » : seul le lot fini après son début est retenu.
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', costCredits: 3, startedAt: new Date('2026-12-20T10:00:00Z'), finishedAt: new Date('2026-12-20T10:01:00Z'), createdAt: new Date() },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', costCredits: 3, startedAt: new Date('2026-12-20T10:01:00Z'), finishedAt: new Date('2026-12-20T10:00:00Z'), createdAt: new Date() },
+    ]);
+    const coherentDates = await service.recentImages('projet-1', { canDownload: false, coherentDates: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(coherentDates.map((lot) => lot.id)).toEqual(['job-1']);
+    // « Type de fichier connu » : seul le lot PNG identifié est retenu
+    // (type inconnu et asset absent écartés).
+    findMany.mockResolvedValueOnce([
+      { id: 'job-1', input: {}, result: { images: [{ assetId: 'a' }] }, provider: 'mock', createdAt: new Date('2026-12-19T17:00:00Z') },
+      { id: 'job-2', input: {}, result: { images: [{ assetId: 'b' }] }, provider: 'mock', createdAt: new Date('2026-12-19T16:00:00Z') },
+      { id: 'job-3', input: {}, result: { images: [{ assetId: 'c' }] }, provider: 'mock', createdAt: new Date('2026-12-19T15:00:00Z') },
+    ]);
+    assetFindMany.mockResolvedValueOnce([
+      { id: 'a', tags: ['project:projet-1'], mimeType: 'image/png' },
+      { id: 'b', tags: ['project:projet-1'], mimeType: 'text/html' },
+    ]);
+    const withMimeType = await service.recentImages('projet-1', { canDownload: false, withMimeType: true });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
+    expect(withMimeType.map((lot) => lot.id)).toEqual(['job-1']);
     // « Sans palette » : seul le lot sans 2 couleurs valides (job-2) est retenu.
     const withoutPalette = await service.recentImages('projet-1', { canDownload: false, withoutPalette: true });
     expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 100 }));
@@ -956,6 +1054,18 @@ describe('JobsService.imageContent — octets via API authentifiée (anti feuill
         canDownload: true,
       }),
     ).resolves.toMatchObject({ name: 'marka-image-1.png' });
+  });
+
+  it('ne sert ni fichier vide ni type arbitraire venu de la base', async () => {
+    const empty = jest.fn().mockResolvedValue(Buffer.alloc(0));
+    await expect(make(asset, empty).imageContent('projet-1', 'a1', { canDownload: true })).rejects.toThrow(
+      'Image introuvable',
+    );
+    const out = await make({ ...asset, mimeType: 'text/html' }).imageContent('projet-1', 'a1', {
+      canDownload: true,
+    });
+    expect(out.contentType).toBe('image/png');
+    expect(out.name).toMatch(/\.png$/);
   });
 
   it('refuse sans droit de téléchargement, sans lire le stockage', async () => {
