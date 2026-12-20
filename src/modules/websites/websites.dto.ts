@@ -61,22 +61,33 @@ export class MarkMessageDto {
  * `website` est un champ piège invisible : rempli, le message est ignoré.
  */
 export class SiteMessageDto {
+  // Nom relu dans l'onglet Messages et la notification : blancs réduits,
+  // espaces seuls refusés avant le service.
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value,
+  )
   @IsString()
   @MinLength(1)
   @MaxLength(120)
   name!: string;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @ValidateIf((_o, value) => value !== '')
   @IsEmail()
   @MaxLength(200)
   email?: string;
 
   @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value,
+  )
   @IsString()
   @MaxLength(40)
   phone?: string;
 
+  // Bords trimés, paragraphes internes conservés (affichage pre-line).
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(1)
   @MaxLength(4000)

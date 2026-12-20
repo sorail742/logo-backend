@@ -1,4 +1,4 @@
-import { enrichImagePromptLocally, extractHeadline, formatBrief, sanitizeEnrichedPrompt, wantsText } from './image-prompt';
+import { buildDesignBrief, enrichImagePromptLocally, extractHeadline, extractProvidedFacts, formatBrief, sanitizeEnrichedPrompt, wantsText } from './image-prompt';
 import type { ImageGenerationInput } from '../../shared/ai-schemas';
 
 const base: ImageGenerationInput = {
@@ -54,6 +54,34 @@ describe('enrichImagePromptLocally', () => {
     expect(formatBrief({ ...base, prompt: 'promo rentrée', format: 'post-square' })).toContain(
       'social media design',
     );
+  });
+});
+
+describe('brief de design structuré (méthode professionnelle)', () => {
+  it('flyer formation : objectif, hiérarchie, palette limitée, aucune info inventée', () => {
+    const input = { ...base, prompt: 'flyer pour la formation en Muse ai', format: 'flyer-a5' as const, palette: ['#0f6b5c', '#f2b705', '#14281d', '#f6fbf4'] };
+    const brief = buildDesignBrief(input);
+    expect(brief.headline).toBe('Formation en Muse ai');
+    expect(brief.objective).toContain('training');
+    expect(brief.hierarchy[0]).toContain('headline');
+    expect(brief.palette).toHaveLength(3);
+    expect(brief.providedFacts).toEqual([]);
+    expect(brief.accuracy).toContain('invent no date');
+    const prompt = enrichImagePromptLocally(input);
+    expect(prompt).toContain('contrast at least 4.5:1');
+    expect(prompt).toContain('maximum two typefaces');
+    expect(prompt).toContain('white space');
+    expect(prompt).toContain('no gibberish');
+    expect(prompt).toContain('empty information band');
+  });
+
+  it('ne reprend que les faits fournis, exactement', () => {
+    const facts = extractProvidedFacts('Concert samedi 20h à Conakry, entrée 50000 GNF, réservez au 624 28 48 74');
+    expect(facts.join(' ')).toContain('20h');
+    expect(facts.join(' ')).toContain('50000 GNF');
+    const prompt = enrichImagePromptLocally({ ...base, prompt: 'affiche concert samedi 20h, entrée 50000 GNF', format: 'poster-a3' });
+    expect(prompt).toContain('only these exact provided details');
+    expect(prompt).toContain('50000 GNF');
   });
 });
 

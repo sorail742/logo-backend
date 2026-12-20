@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { AddWebsiteMediaDto } from './websites.dto';
+import { AddWebsiteMediaDto, SiteMessageDto } from './websites.dto';
 
 const dataUrl = 'data:image/png;base64,iVBORw0KGgo=';
 
@@ -18,5 +18,28 @@ describe('texte alternatif des images de site', () => {
     const dto = plainToInstance(AddWebsiteMediaDto, { dataUrl, alt: '   \n\t ' });
     expect(dto.alt).toBe('');
     expect(await validate(dto)).toHaveLength(0);
+  });
+});
+
+describe('message du formulaire de contact', () => {
+  it('réduit les blancs du nom et du téléphone, trime e-mail et message', async () => {
+    const dto = plainToInstance(SiteMessageDto, {
+      name: '  Aïcha\n  Diallo ',
+      email: '  aicha@example.com ',
+      phone: ' +224\n 624  28 ',
+      message: '  Bonjour,\n\nje veux un devis.  ',
+    });
+    expect(dto.name).toBe('Aïcha Diallo');
+    expect(dto.email).toBe('aicha@example.com');
+    expect(dto.phone).toBe('+224 624 28');
+    expect(dto.message).toBe('Bonjour,\n\nje veux un devis.');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('nom ou message fait d’espaces refusé, téléphone d’espaces = absent', async () => {
+    const dto = plainToInstance(SiteMessageDto, { name: '  ', phone: ' \n ', message: ' \t ' });
+    expect(dto.phone).toBe('');
+    const errors = await validate(dto);
+    expect(errors.map((e) => e.property).sort()).toEqual(['message', 'name']);
   });
 });

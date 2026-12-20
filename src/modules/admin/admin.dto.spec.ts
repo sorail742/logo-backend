@@ -1,0 +1,94 @@
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import {
+  AdminListUsersDto,
+  AdjustCreditsDto,
+  AuditQueryDto,
+  BlockedTermDto,
+  CreditRequestDecisionDto,
+  ReviewSignatureDto,
+} from './admin.dto';
+
+const workspaceId = '00000000-0000-4000-8000-000000000000';
+
+describe('motifs et notes d’administration', () => {
+  it('réduit les blancs internes avant validation (motif, notes, terme bloqué)', async () => {
+    const adjust = plainToInstance(AdjustCreditsDto, {
+      workspaceId,
+      delta: 10,
+      reason: '  Geste\n commercial\t approuvé  ',
+    });
+    expect(adjust.reason).toBe('Geste commercial approuvé');
+    expect(await validate(adjust)).toHaveLength(0);
+
+    const decision = plainToInstance(CreditRequestDecisionDto, {
+      approve: false,
+      note: '  Motif\n insuffisant  ',
+    });
+    expect(decision.note).toBe('Motif insuffisant');
+    expect(await validate(decision)).toHaveLength(0);
+
+    const review = plainToInstance(ReviewSignatureDto, {
+      decision: 'REJECT',
+      note: '  Cachet\n non conforme  ',
+    });
+    expect(review.note).toBe('Cachet non conforme');
+    expect(await validate(review)).toHaveLength(0);
+
+    const term = plainToInstance(BlockedTermDto, {
+      term: '  terme\n officiel  ',
+      language: ' FR ',
+      scope: 'STAMP',
+    });
+    expect(term.term).toBe('terme officiel');
+    expect(term.language).toBe('fr');
+    expect(await validate(term)).toHaveLength(0);
+  });
+
+  it('espaces seuls : motif et terme refusés, notes absentes', async () => {
+    const adjust = plainToInstance(AdjustCreditsDto, { workspaceId, delta: 10, reason: '     ' });
+    expect(adjust.reason).toBe('');
+    expect(await validate(adjust)).not.toHaveLength(0);
+
+    const term = plainToInstance(BlockedTermDto, { term: '  ', language: 'fr', scope: 'NAME' });
+    expect(await validate(term)).not.toHaveLength(0);
+
+    const decision = plainToInstance(CreditRequestDecisionDto, { approve: true, note: '  \n\t ' });
+    expect(decision.note).toBeUndefined();
+    expect(await validate(decision)).toHaveLength(0);
+
+    const review = plainToInstance(ReviewSignatureDto, { decision: 'APPROVE', note: '   ' });
+    expect(review.note).toBeUndefined();
+    expect(await validate(review)).toHaveLength(0);
+  });
+});
+
+describe('recherche et filtres d’administration', () => {
+  it('réduit les blancs internes (recherche utilisateurs, filtres d’audit)', async () => {
+    const users = plainToInstance(AdminListUsersDto, { q: '  Sory\n Keita\t ' });
+    expect(users.q).toBe('Sory Keita');
+    expect(await validate(users)).toHaveLength(0);
+
+    const audit = plainToInstance(AuditQueryDto, {
+      action: ' credits.adjust ',
+      entityType: ' Workspace ',
+      entityId: ' abc\n123 ',
+    });
+    expect(audit.action).toBe('credits.adjust');
+    expect(audit.entityType).toBe('Workspace');
+    expect(audit.entityId).toBe('abc 123');
+    expect(await validate(audit)).toHaveLength(0);
+  });
+
+  it('espaces seuls = filtre absent, pas une recherche vide', async () => {
+    const users = plainToInstance(AdminListUsersDto, { q: '  \n\t ' });
+    expect(users.q).toBeUndefined();
+    expect(await validate(users)).toHaveLength(0);
+
+    const audit = plainToInstance(AuditQueryDto, { action: '   ', entityType: ' ', entityId: '\t' });
+    expect(audit.action).toBeUndefined();
+    expect(audit.entityType).toBeUndefined();
+    expect(audit.entityId).toBeUndefined();
+    expect(await validate(audit)).toHaveLength(0);
+  });
+});
