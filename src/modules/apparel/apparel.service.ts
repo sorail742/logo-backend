@@ -269,13 +269,16 @@ export class ApparelService {
       where: { id: designId },
       include: { template: { include: { sizes: true } }, rulePreset: true },
     });
+    // Blancs internes réduits aussi via l'import CSV, qui contourne le DTO :
+    // le nom imprimé est relu sur le maillot et le BAT public.
+    const clean = (v: string) => v.trim().replace(/\s+/g, ' ');
     const normalized: RosterRow[] = rows.map((r) => ({
-      playerName: r.playerName.trim(),
-      displayName: r.displayName.trim(),
+      playerName: clean(r.playerName),
+      displayName: clean(r.displayName),
       number: r.number?.trim() || null,
-      size: r.size.trim().toUpperCase(),
+      size: clean(r.size).toUpperCase(),
       quantity: r.quantity ?? 1,
-      role: r.role?.trim() || null,
+      role: r.role ? clean(r.role) || null : null,
     }));
 
     const issues = checkRoster(

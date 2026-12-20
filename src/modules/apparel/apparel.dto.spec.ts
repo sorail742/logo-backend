@@ -1,6 +1,15 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CreateApparelDesignDto, UpdateApparelDesignDto } from './apparel.dto';
+import {
+  AdminRulePresetDto,
+  AdminTemplateDto,
+  ApproveProofDto,
+  CreateApparelDesignDto,
+  PrintShopDto,
+  RosterImportDto,
+  SaveRosterDto,
+  UpdateApparelDesignDto,
+} from './apparel.dto';
 
 const base = {
   templateId: '00000000-0000-4000-8000-000000000000',
@@ -29,5 +38,147 @@ describe('nom de création textile', () => {
 
     const renamed = plainToInstance(UpdateApparelDesignDto, { name: '   ' });
     expect(await validate(renamed)).not.toHaveLength(0);
+  });
+});
+
+describe('nom d’effectif textile', () => {
+  it('réduit les blancs internes, import et enregistrement', async () => {
+    const imported = plainToInstance(RosterImportDto, {
+      csv: 'nom,numero,taille\nA,1,M',
+      name: '  Effectif\n seniors\t 2026  ',
+    });
+    expect(imported.name).toBe('Effectif seniors 2026');
+    expect(await validate(imported)).toHaveLength(0);
+
+    const saved = plainToInstance(SaveRosterDto, { name: '  Effectif\n juniors  ', entries: [] });
+    expect(saved.name).toBe('Effectif juniors');
+    expect(await validate(saved)).toHaveLength(0);
+  });
+
+  it('espaces seuls : absent à l’import, refusé à l’enregistrement', async () => {
+    const imported = plainToInstance(RosterImportDto, { csv: 'x', name: '   \n\t ' });
+    expect(imported.name).toBeUndefined();
+    expect(await validate(imported)).toHaveLength(0);
+
+    const saved = plainToInstance(SaveRosterDto, { name: '   ', entries: [] });
+    expect(await validate(saved)).not.toHaveLength(0);
+  });
+});
+
+describe('membres d’effectif textile', () => {
+  it('réduit les blancs internes des champs relus sur le maillot et le BAT', async () => {
+    const saved = plainToInstance(SaveRosterDto, {
+      name: 'Effectif',
+      entries: [
+        {
+          playerName: '  Mamadou\n Diallo\t ',
+          displayName: '  M.\t DIALLO ',
+          size: '  m ',
+          role: '  Milieu\n défensif ',
+        },
+      ],
+    });
+    expect(saved.entries[0]).toMatchObject({
+      playerName: 'Mamadou Diallo',
+      displayName: 'M. DIALLO',
+      size: 'm',
+      role: 'Milieu défensif',
+    });
+    expect(await validate(saved)).toHaveLength(0);
+  });
+
+  it('refuse un membre aux champs faits d’espaces, poste d’espaces = absent', async () => {
+    const saved = plainToInstance(SaveRosterDto, {
+      name: 'Effectif',
+      entries: [{ playerName: '   ', displayName: ' \n ', size: '  ', role: ' \t ' }],
+    });
+    expect(saved.entries[0].role).toBeUndefined();
+    expect(await validate(saved)).not.toHaveLength(0);
+  });
+});
+
+describe('signataire du BAT et atelier d’impression', () => {
+  it('réduit les blancs internes avant validation', async () => {
+    const proof = plainToInstance(ApproveProofDto, {
+      approverName: '  Mamadou\n Diallo,\t président du club  ',
+    });
+    expect(proof.approverName).toBe('Mamadou Diallo, président du club');
+    expect(await validate(proof)).toHaveLength(0);
+
+    const shop = plainToInstance(PrintShopDto, {
+      name: '  Atelier\n Sérigraphie\t Conakry  ',
+      techniques: ['DTF'],
+      maxPrintWMm: 400,
+      maxPrintHMm: 500,
+    });
+    expect(shop.name).toBe('Atelier Sérigraphie Conakry');
+    expect(await validate(shop)).toHaveLength(0);
+  });
+
+  it('refuse un nom fait seulement d’espaces', async () => {
+    const proof = plainToInstance(ApproveProofDto, { approverName: '   \n\t ' });
+    expect(proof.approverName).toBe('');
+    expect(await validate(proof)).not.toHaveLength(0);
+
+    const shop = plainToInstance(PrintShopDto, {
+      name: '   ',
+      techniques: ['DTF'],
+      maxPrintWMm: 400,
+      maxPrintHMm: 500,
+    });
+    expect(await validate(shop)).not.toHaveLength(0);
+  });
+});
+
+describe('libellés d’administration textile', () => {
+  const template = (name: string, sizeLabel: string, zoneLabel: string) => ({
+    category: 'TSHIRT',
+    name,
+    views: { FRONT: 'templates/tshirt/front.svg' },
+    sizes: [{ label: sizeLabel, chestWidthMm: 500, bodyLengthMm: 700, sortOrder: 1 }],
+    zones: [
+      {
+        key: 'front_center',
+        view: 'FRONT',
+        label: zoneLabel,
+        offsetXMm: 0,
+        offsetYMm: 100,
+        maxWidthMm: 300,
+        maxHeightMm: 300,
+        scaling: 'FIXED',
+      },
+    ],
+  });
+
+  it('réduit les blancs internes du support, des tailles, des zones et du préréglage', async () => {
+    const tpl = plainToInstance(
+      AdminTemplateDto,
+      template('  T-shirt\n coton\t premium  ', '  12\n ANS ', '  Poitrine\t centrale '),
+    );
+    expect(tpl.name).toBe('T-shirt coton premium');
+    expect(tpl.sizes[0].label).toBe('12 ANS');
+    expect(tpl.zones[0].label).toBe('Poitrine centrale');
+    expect(await validate(tpl)).toHaveLength(0);
+
+    const preset = plainToInstance(AdminRulePresetDto, {
+      code: 'LOCAL_LIGUE',
+      name: '  Ligue\n locale\t Conakry ',
+      rules: {},
+    });
+    expect(preset.name).toBe('Ligue locale Conakry');
+    expect(await validate(preset)).toHaveLength(0);
+  });
+
+  it('refuse un libellé fait seulement d’espaces', async () => {
+    const tpl = plainToInstance(AdminTemplateDto, template('   ', ' \n ', ' \t '));
+    expect(tpl.name).toBe('');
+    expect(await validate(tpl)).not.toHaveLength(0);
+
+    const preset = plainToInstance(AdminRulePresetDto, {
+      code: 'LOCAL_LIGUE',
+      name: '   ',
+      rules: {},
+    });
+    expect(await validate(preset)).not.toHaveLength(0);
   });
 });

@@ -15,9 +15,24 @@ import {
 } from 'class-validator';
 import { CursorPaginationDto } from '../../common/dto/pagination.dto';
 
+/** Motif/note relu dans l'audit : blancs réduits, espaces seuls refusés. */
+const normalizeText = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
+
+/** Note facultative : espaces seuls = champ absent. */
+const normalizeOptionalText = ({ value }: { value: unknown }) => {
+  const normalized = normalizeText({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
+/** Code langue canonique : trimé et en minuscules. */
+const normalizeLanguage = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+
 export class AdminListUsersDto extends CursorPaginationDto {
   @ApiPropertyOptional({ description: 'Recherche par e-mail, téléphone ou nom' })
   @IsOptional()
+  @Transform(normalizeOptionalText)
   @IsString()
   @MaxLength(100)
   q?: string;
@@ -63,6 +78,7 @@ export class AdjustCreditsDto {
   delta: number;
 
   @ApiProperty({ description: 'Motif obligatoire (ADM-06)' })
+  @Transform(normalizeText)
   @IsString()
   @Length(5, 500)
   reason: string;
@@ -75,6 +91,7 @@ export class CreditRequestDecisionDto {
 
   @ApiPropertyOptional({ description: 'Note de décision (motif d’un refus)' })
   @IsOptional()
+  @Transform(normalizeOptionalText)
   @IsString()
   @MaxLength(500)
   note?: string;
@@ -89,11 +106,13 @@ export class ListCreditRequestsDto {
 
 export class BlockedTermDto {
   @ApiProperty()
+  @Transform(normalizeText)
   @IsString()
   @Length(2, 80)
   term: string;
 
   @ApiProperty({ example: 'fr' })
+  @Transform(normalizeLanguage)
   @IsString()
   @Length(2, 10)
   language: string;
@@ -106,18 +125,21 @@ export class BlockedTermDto {
 export class AuditQueryDto extends CursorPaginationDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(normalizeOptionalText)
   @IsString()
   @MaxLength(80)
   action?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(normalizeOptionalText)
   @IsString()
   @MaxLength(80)
   entityType?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(normalizeOptionalText)
   @IsString()
   @MaxLength(80)
   entityId?: string;
@@ -130,6 +152,7 @@ export class ReviewSignatureDto {
 
   @ApiPropertyOptional({ description: 'Motif transmis à l’espace (obligatoire en pratique pour un refus)' })
   @IsOptional()
+  @Transform(normalizeOptionalText)
   @IsString()
   @MaxLength(500)
   note?: string;

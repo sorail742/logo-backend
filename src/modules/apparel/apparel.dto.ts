@@ -33,6 +33,12 @@ const HEX = /^#[0-9A-Fa-f]{6}$/;
 const normalizeName = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
 
+/** Nom facultatif : espaces seuls = champ absent. */
+const normalizeOptionalName = ({ value }: { value: unknown }) => {
+  const normalized = normalizeName({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
 export class CreateApparelDesignDto {
   @ApiProperty()
   @IsUUID()
@@ -134,21 +140,22 @@ export class RosterImportDto {
 
   @ApiPropertyOptional({ example: 'Effectif seniors' })
   @IsOptional()
+  @Transform(normalizeOptionalName)
   @IsString()
   @Length(1, 120)
   name?: string;
 }
 
 export class RosterEntryDto {
-  @ApiProperty() @IsString() @Length(1, 120) playerName: string;
-  @ApiProperty() @IsString() @Length(1, 40) displayName: string;
+  @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 120) playerName: string;
+  @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 40) displayName: string;
 
   @ApiPropertyOptional({ description: 'Texte, pour accepter 0 et 00' })
   @IsOptional()
   @Matches(/^\d{1,3}$/)
   number?: string | null;
 
-  @ApiProperty() @IsString() @Length(1, 20) size: string;
+  @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 20) size: string;
 
   @ApiPropertyOptional({ default: 1 })
   @IsOptional()
@@ -157,11 +164,11 @@ export class RosterEntryDto {
   @Max(1000)
   quantity?: number;
 
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) role?: string | null;
+  @ApiPropertyOptional() @IsOptional() @Transform(normalizeOptionalName) @IsString() @MaxLength(40) role?: string | null;
 }
 
 export class SaveRosterDto {
-  @ApiProperty() @IsString() @Length(1, 120) name: string;
+  @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 120) name: string;
 
   @ApiProperty({ type: [RosterEntryDto] })
   @IsArray()
@@ -180,13 +187,14 @@ export class ProofDto {
 
 export class ApproveProofDto {
   @ApiProperty({ example: 'Mamadou Diallo, président du club' })
+  @Transform(normalizeName)
   @IsString()
   @Length(2, 120)
   approverName: string;
 }
 
 export class PrintShopDto {
-  @ApiProperty() @IsString() @Length(1, 120) name: string;
+  @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 120) name: string;
 
   @ApiProperty({ enum: PrintTechnique, isArray: true })
   @IsArray()
@@ -218,7 +226,7 @@ export class PrintShopDto {
 // ─── Administration des supports (TEX-04) ───
 
 export class AdminSizeDto {
-  @ApiProperty() @IsString() @Length(1, 20) label: string;
+  @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 20) label: string;
   @ApiProperty() @IsInt() @Min(100) @Max(2000) chestWidthMm: number;
   @ApiProperty() @IsInt() @Min(100) @Max(2000) bodyLengthMm: number;
   @ApiProperty() @IsInt() sortOrder: number;
@@ -227,7 +235,7 @@ export class AdminSizeDto {
 export class AdminZoneDto {
   @ApiProperty() @Matches(/^[a-z][a-z0-9_]{1,39}$/) key: string;
   @ApiProperty({ enum: GarmentView }) @IsEnum(GarmentView) view: GarmentView;
-  @ApiProperty() @IsString() @Length(1, 80) label: string;
+  @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 80) label: string;
   @ApiProperty() @IsInt() @Min(-1000) @Max(1000) offsetXMm: number;
   @ApiProperty() @IsInt() @Min(0) @Max(2000) offsetYMm: number;
   @ApiProperty() @IsInt() @Min(5) @Max(2000) maxWidthMm: number;
@@ -238,7 +246,7 @@ export class AdminZoneDto {
 
 export class AdminTemplateDto {
   @ApiProperty({ enum: ProductCategory }) @IsEnum(ProductCategory) category: ProductCategory;
-  @ApiProperty() @IsString() @Length(1, 80) name: string;
+  @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 80) name: string;
 
   @ApiProperty({
     description: 'Clé de stockage du SVG par vue',
@@ -266,6 +274,6 @@ export class AdminTemplateDto {
 
 export class AdminRulePresetDto {
   @ApiProperty({ example: 'LOCAL_LIGUE_CONAKRY' }) @Matches(/^[A-Z][A-Z0-9_]{1,39}$/) code: string;
-  @ApiProperty() @IsString() @Length(1, 120) name: string;
+  @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 120) name: string;
   @ApiProperty({ description: 'Voir PresetRules' }) @IsObject() rules: Record<string, unknown>;
 }
