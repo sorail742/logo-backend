@@ -54,6 +54,8 @@ describe('données de signature', () => {
   it('modèle e-mail : classic par défaut, inconnu refusé', () => {
     expect(emailTemplateKey(undefined)).toBe('classic');
     expect(emailTemplateKey('banner')).toBe('banner');
+    expect(emailTemplateKey('  BANNER ')).toBe('banner');
+    expect(emailTemplateKey('   ')).toBe('classic');
     expect(() => emailTemplateKey('baroque')).toThrow(BadRequestException);
   });
 
