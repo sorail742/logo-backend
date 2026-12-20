@@ -20,6 +20,8 @@ export interface StudioImagesResult {
   images: { assetId: string; storageKey: string; width: number; height: number }[];
   provider: string;
   demo: boolean;
+  /** Cause réelle du repli démonstration, pour un badge honnête côté front. */
+  demoReason?: 'not-configured' | 'provider-quota' | 'provider-error';
 }
 
 const IMAGES_PER_BATCH = 4; // lot du Studio ; le main IA demande count: 1 (une image par demande, comme Canva)
@@ -89,7 +91,12 @@ export class StudioImagesService {
         return { assetId: asset.id, storageKey, width: image.width, height: image.height };
       }),
     );
-    const result: StudioImagesResult = { images, provider: outcome.provider, demo: outcome.demo };
+    const result: StudioImagesResult = {
+      images,
+      provider: outcome.provider,
+      demo: outcome.demo,
+      ...(outcome.demoReason ? { demoReason: outcome.demoReason } : {}),
+    };
     await this.prisma.generationJob.update({
       where: { id: jobId },
       data: {

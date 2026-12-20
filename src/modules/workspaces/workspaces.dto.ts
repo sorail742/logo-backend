@@ -7,6 +7,13 @@ import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length } from 'class-va
 const normalizeName = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
 
+/** E-mail d’invitation collé avec espaces/majuscules : forme canonique du compte invité ; espaces seuls = lien. */
+const normalizeInvitationEmail = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const email = value.trim().toLowerCase();
+  return email === '' ? undefined : email;
+};
+
 export class CreateWorkspaceDto {
   @ApiProperty({ example: 'Association Jeunesse Verte' })
   @Transform(normalizeName)
@@ -44,7 +51,7 @@ export class CreateInvitationDto {
     description: 'Absent : crée un lien d’invitation réutilisable jusqu’à expiration',
   })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => (value === '' ? undefined : value))
+  @Transform(normalizeInvitationEmail)
   @IsEmail()
   email?: string;
 

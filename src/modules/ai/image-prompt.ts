@@ -35,7 +35,10 @@ const FORMAT_WORDS =
  * jamais de paragraphe.
  */
 export function extractHeadline(prompt: string): string {
-  let text = prompt.trim().replace(/\s+/g, ' ');
+  // Le titre s'arrête à la première virgule : les détails (« poulet braisé,
+  // ouvert tous les jours, contact… ») vont dans la zone d'information,
+  // pas dans l'accroche rendue en grosses lettres.
+  let text = prompt.trim().replace(/\s+/g, ' ').split(/[,;]/)[0];
   for (let i = 0; i < 4 && FORMAT_WORDS.test(text); i++) {
     text = text.replace(FORMAT_WORDS, '').trim();
   }
@@ -283,25 +286,68 @@ export function buildDesignBrief(input: ImageGenerationInput): DesignBrief {
   };
 }
 
-/** Clauses du brief structuré imposées au prompt FLUX, quel que soit le format. */
-export function designBriefClauses(input: ImageGenerationInput): string {
+/**
+ * Borne sûre du prompt FLUX. Cloudflare Workers AI refuse tout prompt de
+ * plus de 2048 caractères pour flux-1-schnell (HTTP 400, repli démo vu en
+ * production le 2026-12-20 quand le brief référentiel complet atteignait
+ * ~2500 caractères en local et ~3400 via Groq). Le référentiel complet
+ * reste côté raisonnement (brief structuré, rôle Groq, docs) ; seul son
+ * essentiel concis part vers FLUX, borné à 1900 pour laisser la place au
+ * suffixe de variante.
+ */
+export const FLUX_PROMPT_MAX = 1900;
+
+/**
+ * Clauses concises du brief structuré imposées au prompt FLUX : secteur et
+ * direction artistique, zones, palette HEX limitée, hiérarchie, exactitude.
+ * Volontairement courtes pour rester sous FLUX_PROMPT_MAX.
+ */
+export function designBriefClauseList(input: ImageGenerationInput): string[] {
   const brief = buildDesignBrief(input);
   return [
-    `marketing objective: ${brief.objective}`,
-    `audience: ${brief.audience}`,
-    `tone: ${brief.tone}`,
-    `text hierarchy: ${brief.hierarchy.join(' > ')}`,
     `sector ${brief.sector}: ${brief.artDirection}`,
     `layout zones top to bottom: ${brief.zones.join(' > ')}`,
-    `limited palette of ${brief.palette.length} HEX colours maximum, dominant first: ${brief.palette.join(' ')}`,
-    `visual style: ${brief.visualStyle}`,
-    `support constraints: ${brief.support}`,
-    brief.typography,
-    brief.composition,
-    brief.accessibility,
     brief.accuracy,
-    'quality control before delivery: headline spelled exactly, information exact, legibility, contrast, coherent colours, image proportions, brand respected, no overlap, no useless element, clear hierarchy, quick-read test, no gibberish letters, no fake small text, no watermark, never deform a logo',
-  ].join(', ');
+    `limited palette of ${brief.palette.length} HEX colours maximum, dominant first: ${brief.palette.join(' ')}`,
+    `visual: ${brief.visualStyle}`,
+    'maximum two typefaces, grid layout, regular margins, generous white space, one focal point, text contrast at least 4.5:1, large legible letters',
+    `objective: ${brief.objective}`,
+    `support: ${brief.support}`,
+    'quality control: headline spelled exactly, exact information, no overlap, no gibberish letters, no fake small text, no watermark, never deform a logo',
+  ];
+}
+
+export function designBriefClauses(input: ImageGenerationInput): string {
+  return designBriefClauseList(input).join(', ');
+}
+
+/**
+ * Assemble le prompt FLUX final par priorité décroissante sans jamais
+ * dépasser FLUX_PROMPT_MAX : les premières parties (sujet ou brief Groq,
+ * composition du format avec titre exact et faits fournis) sont toujours
+ * gardées, les clauses suivantes seulement si elles tiennent.
+ */
+export function assembleFluxPrompt(parts: string[]): string {
+  const clean = parts.map((p) => p.trim()).filter(Boolean);
+  let out = '';
+  for (const [index, part] of clean.entries()) {
+    const candidate = out ? `${out}, ${part}` : part;
+    if (candidate.length <= FLUX_PROMPT_MAX) {
+      out = candidate;
+    } else if (index < 2) {
+      // Sujet + format (titre exact, faits) : tronquer proprement à la
+      // dernière virgule avant la borne plutôt que perdre le titre.
+      const room = FLUX_PROMPT_MAX - (out ? out.length + 2 : 0);
+      if (room > 80) {
+        const cut = part.slice(0, room);
+        const lastComma = cut.lastIndexOf(',');
+        out = out ? `${out}, ${cut.slice(0, lastComma > 40 ? lastComma : room).trim()}` : cut.trim();
+      }
+    }
+    // Parties optionnelles qui ne tiennent pas : écartées, jamais tronquées
+    // au milieu d'une clause.
+  }
+  return out.slice(0, FLUX_PROMPT_MAX);
 }
 
 /**
@@ -359,15 +405,14 @@ export function formatBrief(input: ImageGenerationInput): string {
  * format demandé + style, palette, lumière et qualité.
  */
 export function enrichImagePromptLocally(input: ImageGenerationInput): string {
-  const parts = [
+  return assembleFluxPrompt([
     input.prompt.trim(),
     formatBrief(input),
-    designBriefClauses(input),
+    ...designBriefClauseList(input),
     input.style !== 'auto' ? STYLE_BRIEFS[input.style] : 'rich detailed scene, clear focal subject',
     ASPECT_BRIEFS[input.aspect] ?? ASPECT_BRIEFS.square,
     'warm natural light, soft shadows, rich textures, professional design quality, sharp focus, high detail',
-  ];
-  return parts.filter(Boolean).join(', ');
+  ]);
 }
 
 /** Valide un prompt enrichi renvoyé par un modèle : borné, sans saut de ligne parasite. */

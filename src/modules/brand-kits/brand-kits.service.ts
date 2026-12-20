@@ -130,7 +130,8 @@ export class BrandKitsService {
   }
 
   /** Page publique du kit (§13.7) : 404 si le lien n'existe plus, 401 sans le bon mot de passe. */
-  async publicKit(token: string, password: string | undefined) {
+  async publicKit(token: string, rawPassword: string | undefined) {
+    const password = rawPassword?.trim() || undefined;
     const kit = await this.prisma.brandKit.findUnique({
       where: { shareToken: token },
       include: {

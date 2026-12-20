@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CreateWorkspaceDto, DeleteWorkspaceDto, UpdateWorkspaceDto } from './workspaces.dto';
+import { CreateInvitationDto, CreateWorkspaceDto, DeleteWorkspaceDto, UpdateWorkspaceDto } from './workspaces.dto';
 
 describe('nom d’espace', () => {
   it('réduit les blancs du nom avant stockage, à la création comme au renommage', async () => {
@@ -21,5 +21,19 @@ describe('nom d’espace', () => {
     expect((await validate(dto)).length).toBeGreaterThan(0);
     const patch = plainToInstance(UpdateWorkspaceDto, { name: '   ' });
     expect((await validate(patch)).length).toBeGreaterThan(0);
+  });
+});
+
+describe('e-mail d’invitation', () => {
+  it('trim et minuscules avant validation, comme l’e-mail du compte', async () => {
+    const dto = plainToInstance(CreateInvitationDto, { email: '  Aissatou@Example.ORG ', role: 'EDITOR' });
+    expect(dto.email).toBe('aissatou@example.org');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('un e-mail fait d’espaces vaut invitation par lien, pas une erreur', async () => {
+    const dto = plainToInstance(CreateInvitationDto, { email: '   ', role: 'VIEWER' });
+    expect(dto.email).toBeUndefined();
+    expect(await validate(dto)).toHaveLength(0);
   });
 });

@@ -45,6 +45,25 @@ describe('prompt de génération d’images', () => {
     expect(dto.prompt).toBe('logo vert et ambre');
     expect(await validate(dto)).toHaveLength(0);
   });
+
+  // Contrat du compteur du main IA : la limite de 300 porte sur l'idée
+  // normalisée, pas sur les espaces bruts tapés ou collés.
+  it('accepte plus de 300 caractères bruts si l’idée normalisée tient en 300', async () => {
+    const dto = plainToInstance(GenerateStudioImagesDto, {
+      ...base,
+      prompt: `  ${'logo   vert   '.repeat(25)}  `,
+    });
+    expect(dto.prompt.length).toBeLessThanOrEqual(300);
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('refuse une idée normalisée de plus de 300 caractères', async () => {
+    const dto = plainToInstance(GenerateStudioImagesDto, {
+      ...base,
+      prompt: 'a'.repeat(301),
+    });
+    expect(await validate(dto)).not.toHaveLength(0);
+  });
 });
 
 describe('nom de création Studio', () => {
