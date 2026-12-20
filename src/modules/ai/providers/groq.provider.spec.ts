@@ -127,6 +127,8 @@ describe('GroqAiProvider', () => {
     ) as unknown as typeof fetch;
     const result = await provider('gsk_test', true).generateImages(imageInput);
     expect(result.provider).toBe('mock');
+    // Cause réelle remontée au badge : erreur fournisseur, pas quota.
+    expect(result.demoReason).toBe('provider-error');
     const logged = warn.mock.calls.map((c) => String(c[0])).join(' ');
     expect(logged).toContain('Cloudflare HTTP 403');
     expect(logged).toContain('code 10000');
@@ -175,6 +177,8 @@ describe('GroqAiProvider', () => {
     expect(fluxBody.prompt).toContain('no text');
     // FLUX refuse toute propriété inconnue (code 5006 sur « seed » en prod).
     expect(Object.keys(fluxBody).sort()).toEqual(['prompt', 'steps']);
+    // Et tout prompt de plus de 2048 caractères (repli démo du 2026-12-20).
+    expect(fluxBody.prompt.length).toBeLessThanOrEqual(1900);
   });
 
   it('logos : Groq compose, les propositions hors catalogue sont écartées', async () => {

@@ -1,4 +1,4 @@
-import { buildDesignBrief, detectSector, enrichImagePromptLocally, evaluateBriefQuality, extractHeadline, extractProvidedFacts, formatBrief, sanitizeEnrichedPrompt, wantsText } from './image-prompt';
+import { assembleFluxPrompt, buildDesignBrief, designBriefClauseList, detectSector, enrichImagePromptLocally, evaluateBriefQuality, extractHeadline, extractProvidedFacts, FLUX_PROMPT_MAX, formatBrief, sanitizeEnrichedPrompt, wantsText } from './image-prompt';
 import type { ImageGenerationInput } from '../../shared/ai-schemas';
 
 const base: ImageGenerationInput = {
@@ -82,6 +82,47 @@ describe('brief de design structuré (méthode professionnelle)', () => {
     const prompt = enrichImagePromptLocally({ ...base, prompt: 'affiche concert samedi 20h, entrée 50000 GNF', format: 'poster-a3' });
     expect(prompt).toContain('only these exact provided details');
     expect(prompt).toContain('50000 GNF');
+  });
+});
+
+describe('prompt FLUX borné (limite Cloudflare 2048 caractères)', () => {
+  it('cas réel du 2026-12-20 : restaurant, le prompt tient sous la borne', () => {
+    const prompt = enrichImagePromptLocally({
+      ...base,
+      prompt: 'Flyer pour un restaurant à Conakry, poulet braisé, ouvert tous les jours, contact 624 28 48 74',
+      aspect: 'square',
+      format: 'post-square',
+      palette: ['#0f6b5c', '#f2b705', '#14281d', '#f6fbf4'],
+    });
+    expect(prompt.length).toBeLessThanOrEqual(FLUX_PROMPT_MAX);
+    expect(FLUX_PROMPT_MAX).toBeLessThan(2048);
+    expect(prompt).toContain('exact headline text "Restaurant à Conakry"');
+    expect(prompt).toContain('"624 28 48 74"');
+    expect(prompt).toContain('sector food');
+    expect(prompt).not.toContain('seed');
+  });
+
+  it('tous formats et demande maximale de 300 caractères : jamais au-delà de la borne', () => {
+    const formats = ['slide', 'post-square', 'story', 'logo-canvas', 'flyer-a5', 'poster-a3', 'business-card', 'facebook-cover', undefined] as const;
+    for (const format of formats) {
+      const prompt = enrichImagePromptLocally({
+        ...base,
+        prompt: `Affiche concert exceptionnel à Conakry ${'avec beaucoup de détails importants '.repeat(7)}samedi 20h, entrée 50000 GNF, contact 624 28 48 74`.slice(0, 300),
+        format,
+        style: 'bogolan',
+        palette: ['#0f6b5c', '#f2b705', '#14281d', '#f6fbf4', '#111111', '#222222'],
+      });
+      expect(prompt.length).toBeLessThanOrEqual(FLUX_PROMPT_MAX);
+      // Le titre exact survit toujours à l'assemblage.
+      if (format !== 'logo-canvas' && format !== undefined) expect(prompt).toContain('exact headline text');
+    }
+  });
+
+  it('brief Groq maximal assemblé avec format et clauses : borné aussi', () => {
+    const input = { ...base, prompt: 'flyer pour la formation en Muse ai', format: 'flyer-a5' as const };
+    const prompt = assembleFluxPrompt(['détail visuel '.repeat(85).trim(), formatBrief(input), ...designBriefClauseList(input)]);
+    expect(prompt.length).toBeLessThanOrEqual(FLUX_PROMPT_MAX);
+    expect(prompt).toContain('exact headline text "Formation en Muse ai"');
   });
 });
 

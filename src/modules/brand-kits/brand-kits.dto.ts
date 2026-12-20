@@ -1,4 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsISO8601,
@@ -15,6 +16,9 @@ export class ShareKitDto {
   enabled!: boolean;
 
   @ApiPropertyOptional({ description: 'Mot de passe facultatif (4 à 100 caractères)' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || undefined : value,
+  )
   @IsOptional()
   @IsString()
   @MinLength(4)

@@ -6,11 +6,16 @@ import { IsEmail, IsOptional, IsString, Length, Matches, MaxLength, MinLength } 
 const normalizeName = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
 
+/** E-mail collé avec espaces/majuscules : forme canonique stockée et recherchée. */
+const normalizeEmail = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+
 /** Code TOTP (6 chiffres) ou code de secours (8 caractères, tiret facultatif). */
 const TOTP_OR_BACKUP_CODE = /^(\s*\d{3}\s?\d{3}\s*|[0-9a-z]{4}-?[0-9a-z]{4})$/i;
 
 export class RegisterDto {
   @ApiProperty({ example: 'aissatou@example.org' })
+  @Transform(normalizeEmail)
   @IsEmail()
   email: string;
 
@@ -34,6 +39,7 @@ export class RegisterDto {
 
 export class LoginDto {
   @ApiProperty()
+  @Transform(normalizeEmail)
   @IsEmail()
   email: string;
 
@@ -69,6 +75,7 @@ export class TokenDto {
 
 export class ForgotPasswordDto {
   @ApiProperty()
+  @Transform(normalizeEmail)
   @IsEmail()
   email: string;
 }

@@ -21,6 +21,13 @@ export interface AiImagesResult {
   costUsdMicros: number;
   /** Fournisseur de démonstration : visuels génératifs, la description n'est pas interprétée. */
   demo: boolean;
+  /**
+   * Cause réelle du repli démonstration quand le serveur la connaît, pour
+   * que le badge dise la vérité au lieu d'un générique « non connectée ou
+   * quota épuisé » : clés absentes, quota du fournisseur, ou erreur du
+   * fournisseur (refus, timeout…).
+   */
+  demoReason?: 'not-configured' | 'provider-quota' | 'provider-error';
 }
 
 /**

@@ -10,7 +10,7 @@ import { FONTS } from '../../../render/fonts';
 import { ICONS } from '../../../render/icons';
 import { ICON_FRAMES, LOGO_LAYOUTS } from '../../../render/logo-spec';
 import { AiCallResult, AiImagesResult, AiProvider } from '../ai-provider';
-import { buildDesignBrief, designBriefClauses, enrichImagePromptLocally, formatBrief, sanitizeEnrichedPrompt } from '../image-prompt';
+import { assembleFluxPrompt, buildDesignBrief, designBriefClauseList, enrichImagePromptLocally, formatBrief, sanitizeEnrichedPrompt } from '../image-prompt';
 import { MockAiProvider } from './mock.provider';
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -121,9 +121,13 @@ export class GroqAiProvider extends AiProvider {
   async generateImages(input: ImageGenerationInput): Promise<AiImagesResult> {
     if (!this.cfAccountId || !this.cfApiToken) {
       this.logger.warn('Clés Cloudflare absentes : images en démonstration');
-      return this.fallback.generateImages(input);
+      return { ...(await this.fallback.generateImages(input)), demoReason: 'not-configured' };
     }
     const prompt = await this.expandImagePrompt(input);
+    // Longueur journalisée : Cloudflare refuse tout prompt > 2048
+    // caractères (repli démo du 2026-12-20, brief à ~2500). Le prompt est
+    // borné à 1900 par assembleFluxPrompt ; ce log le prouve en prod.
+    this.logger.log(`Prompt FLUX : ${prompt.length} caractères (borne 1900, limite Cloudflare 2048)`);
     try {
       const images: AiImagesResult['images'] = [];
       for (let i = 0; i < input.count; i++) {
@@ -146,7 +150,13 @@ export class GroqAiProvider extends AiProvider {
             signal: AbortSignal.timeout(60_000),
           },
         );
-        if (!res.ok) throw new Error(`Cloudflare HTTP ${res.status}${await providerErrorDetail(res, [this.cfAccountId, this.cfApiToken])}`);
+        if (!res.ok) {
+          const error = new Error(
+            `Cloudflare HTTP ${res.status}${await providerErrorDetail(res, [this.cfAccountId, this.cfApiToken])}`,
+          ) as Error & { status?: number };
+          error.status = res.status;
+          throw error;
+        }
         const data = (await res.json()) as { result?: { image?: string } };
         if (!data.result?.image) throw new Error('Cloudflare : réponse sans image');
         images.push({
@@ -166,7 +176,11 @@ export class GroqAiProvider extends AiProvider {
       this.logger.warn(
         `Cloudflare indisponible (${err instanceof Error ? err.message : 'erreur'}) : repli démonstration`,
       );
-      return this.fallback.generateImages(input);
+      const status = (err as { status?: number })?.status;
+      return {
+        ...(await this.fallback.generateImages(input)),
+        demoReason: status === 429 ? 'provider-quota' : 'provider-error',
+      };
     }
   }
 
@@ -243,7 +257,11 @@ export class GroqAiProvider extends AiProvider {
       const expanded = sanitizeEnrichedPrompt((parsed as { prompt?: unknown })?.prompt);
       // La clause du format est imposée même au brief Groq : c'est elle qui
       // fait qu'un flyer ressemble à un flyer (titre exact, hiérarchie).
-      return expanded ? `${expanded}, ${formatBrief(input)}, ${designBriefClauses(input)}` : local;
+      // Assemblage borné : le brief Groq (≤1200) + format + clauses du
+      // référentiel dépassait la limite Cloudflare de 2048 caractères.
+      return expanded
+        ? assembleFluxPrompt([expanded, formatBrief(input), ...designBriefClauseList(input)])
+        : local;
     } catch (err) {
       this.logger.warn(
         `Expansion du prompt image indisponible (${err instanceof Error ? err.message : 'erreur'}) : brief local`,
