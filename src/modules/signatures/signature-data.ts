@@ -43,11 +43,12 @@ export function parseSignatureData(kind: SignatureKind, raw: unknown): Signature
 }
 
 export function emailTemplateKey(key?: string | null): EmailTemplateKey {
-  if (key === undefined || key === null) return 'classic';
-  if (!(EMAIL_TEMPLATE_KEYS as readonly string[]).includes(key)) {
-    throw new BadRequestException(`Modèle de signature inconnu : ${key}`);
+  const normalized = key?.trim().toLowerCase();
+  if (!normalized) return 'classic';
+  if (!(EMAIL_TEMPLATE_KEYS as readonly string[]).includes(normalized)) {
+    throw new BadRequestException(`Modèle de signature inconnu : ${normalized}`);
   }
-  return key as EmailTemplateKey;
+  return normalized as EmailTemplateKey;
 }
 
 /** Marque fournie par le formulaire public (signature e-mail sans compte). */

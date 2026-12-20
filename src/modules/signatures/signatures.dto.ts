@@ -1,6 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SignatureKind } from '@prisma/client';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsEnum, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+
+/** Clé de modèle canonique : trimée, minuscules, espaces seuls = modèle par défaut. */
+const normalizeTemplateId = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase();
+  return normalized === '' ? undefined : normalized;
+};
 
 export class CreateSignatureDto {
   @ApiProperty({ enum: SignatureKind })
@@ -9,6 +17,7 @@ export class CreateSignatureDto {
 
   @ApiPropertyOptional({ description: 'Modèle de signature e-mail (classic, sidebar…)' })
   @IsOptional()
+  @Transform(normalizeTemplateId)
   @IsString()
   @MaxLength(40)
   templateId?: string;
@@ -28,6 +37,7 @@ export class CreateSignatureDto {
 export class UpdateSignatureDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(normalizeTemplateId)
   @IsString()
   @MaxLength(40)
   templateId?: string;
@@ -51,6 +61,7 @@ export class BatchSignaturesDto {
 
   @ApiPropertyOptional({ description: 'Modèle ; à défaut celui de la signature e-mail du projet' })
   @IsOptional()
+  @Transform(normalizeTemplateId)
   @IsString()
   @MaxLength(40)
   templateId?: string;
@@ -59,6 +70,7 @@ export class BatchSignaturesDto {
 export class PublicEmailSignatureDto {
   @ApiPropertyOptional({ default: 'classic' })
   @IsOptional()
+  @Transform(normalizeTemplateId)
   @IsString()
   @MaxLength(40)
   templateId?: string;

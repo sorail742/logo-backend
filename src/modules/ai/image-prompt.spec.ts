@@ -1,4 +1,4 @@
-import { buildDesignBrief, enrichImagePromptLocally, extractHeadline, extractProvidedFacts, formatBrief, sanitizeEnrichedPrompt, wantsText } from './image-prompt';
+import { buildDesignBrief, detectSector, enrichImagePromptLocally, evaluateBriefQuality, extractHeadline, extractProvidedFacts, formatBrief, sanitizeEnrichedPrompt, wantsText } from './image-prompt';
 import type { ImageGenerationInput } from '../../shared/ai-schemas';
 
 const base: ImageGenerationInput = {
@@ -104,5 +104,39 @@ describe('wantsText / sanitizeEnrichedPrompt', () => {
     expect(sanitizeEnrichedPrompt('x'.repeat(1300))).toBeNull();
     expect(sanitizeEnrichedPrompt(42)).toBeNull();
     expect(sanitizeEnrichedPrompt(`ligne 1\n${'détail '.repeat(20)}`)).not.toContain('\n');
+  });
+});
+
+describe('référentiel maître design', () => {
+  it('détecte le secteur et adapte la direction artistique', () => {
+    expect(detectSector('flyer restaurant gastronomique').sector).toBe('food');
+    expect(detectSector('affiche tournoi de football').sector).toBe('sport');
+    expect(detectSector('formation en Muse ai').sector).toBe('education');
+    const brief = buildDesignBrief({ ...base, prompt: 'flyer pour un restaurant', format: 'flyer-a5' });
+    expect(brief.artDirection).toContain('gastronomic');
+    expect(brief.visualStyle).toContain('food photography');
+  });
+
+  it('zones de mise en page, palette HEX limitée, support et infos manquantes', () => {
+    const brief = buildDesignBrief({ ...base, prompt: 'flyer pour la formation en Muse ai', format: 'flyer-a5', palette: ['#0f6b5c', '#f2b705', '#14281d', '#f6fbf4'] });
+    expect(brief.zones.join(' ')).toContain('headline zone');
+    expect(brief.zones.join(' ')).toContain('main visual zone');
+    expect(brief.palette).toHaveLength(3);
+    expect(brief.support).toContain('A5');
+    expect(brief.missingInfo).toContain('date and time not provided');
+    expect(brief.missingInfo).toContain('contact not provided');
+    const prompt = enrichImagePromptLocally({ ...base, prompt: 'flyer pour la formation en Muse ai', format: 'flyer-a5' });
+    expect(prompt).toContain('layout zones top to bottom');
+    expect(prompt).toContain('HEX colours maximum');
+    expect(prompt).toContain('never deform a logo');
+    expect(prompt).not.toContain('624');
+  });
+
+  it('auto-évaluation du brief /100, sans défaut critique sur un brief complet', () => {
+    const brief = buildDesignBrief({ ...base, prompt: 'flyer concert samedi 20h, entrée 50000 GNF', format: 'poster-a3' });
+    const quality = evaluateBriefQuality(brief);
+    expect(quality.score).toBeGreaterThanOrEqual(90);
+    expect(quality.criticalDefects).toEqual([]);
+    expect(quality.breakdown.briefRespect).toBe(20);
   });
 });

@@ -77,6 +77,17 @@ export interface DesignBrief {
   providedFacts: string[];
   /** Garde-fou exactitude : ce qu'il ne faut surtout pas inventer. */
   accuracy: string;
+  /** Secteur détecté et direction artistique adaptée (référentiel maître). */
+  sector: string;
+  artDirection: string;
+  /** Zones de mise en page, de haut en bas. */
+  zones: string[];
+  /** Style visuel : photo ou illustration, cadrage, lumière, texture. */
+  visualStyle: string;
+  /** Contraintes du support : format, marges de sécurité, RVB/CMJN. */
+  support: string;
+  /** Informations critiques manquantes, distinguées des faits confirmés. */
+  missingInfo: string[];
 }
 
 const FACT_PATTERNS: RegExp[] = [
@@ -130,10 +141,116 @@ function inferTone(prompt: string): string {
   return 'warm, clear, professional';
 }
 
+
+/**
+ * Référentiel maître (demande de Sory, 2026-12-20) : l'IA agit comme un
+ * studio de création — direction artistique, graphisme senior, typographie,
+ * couleurs, branding, marketing, copywriting, photo, composition, prépresse
+ * et contrôle qualité — jamais comme un simple générateur d'images.
+ * Principes non négociables appliqués ici : comprendre avant produire,
+ * respecter les informations, ne jamais inventer adresse/numéro/prix/date/
+ * horaire/promo, ne jamais déformer un logo, respecter la charte fournie,
+ * lisibilité avant décoration, aucune surcharge, pas toujours les mêmes
+ * modèles, adapter au secteur, vérifier les textes, respecter le support,
+ * ne jamais annoncer une vérification non faite, distinguer confirmé et
+ * manquant, ne pas livrer avec un défaut majeur connu.
+ * Document complet : docs/referentiel-design.md.
+ */
+const SECTORS: { match: RegExp; sector: string; direction: string; visual: string }[] = [
+  { match: /\b(luxe|premium|bijou|joaillerie|parfum|hôtel|hotel)\b/i, sector: 'luxury', direction: 'luxury premium art direction: deep tones, gold accents, refined serif headline, lots of negative space, never flashy', visual: 'elegant product photography, soft directional light, shallow depth of field, fine texture' },
+  { match: /\b(restaurant|cuisine|gastronomie|traiteur|boulangerie|pâtisserie|patisserie|café|cafe|menu|plat)\b/i, sector: 'food', direction: 'gastronomic art direction: warm appetising colours, generous close-up of the dish, clean menu-like hierarchy', visual: 'appetising food photography, warm side light, steam and texture, shallow depth of field' },
+  { match: /\b(mariage|anniversaire|baptême|bapteme|fiançailles|fiancailles|gala|soirée|soiree|concert|festival|événement|evenement)\b/i, sector: 'event', direction: 'event art direction: festive but elegant, one emotional focal image, date and place zone kept clean', visual: 'celebration photography, golden ambient light, joyful people, depth and bokeh' },
+  { match: /\b(formation|cours|école|ecole|université|universite|atelier|apprendre|éducation|education)\b/i, sector: 'education', direction: 'educational art direction: confident and motivating, clear benefit headline, trustworthy colours, structured grid', visual: 'bright photography of learners or mentor, natural window light, authentic smiles' },
+  { match: /\b(tech|technologie|informatique|logiciel|application|startup|digital|ia|intelligence artificielle|muse)\b/i, sector: 'technology', direction: 'technology art direction: modern, precise grid, one strong accent colour, futuristic but readable, no cliché glowing brain', visual: 'clean modern illustration or photography of people using technology, crisp light, subtle depth' },
+  { match: /\b(sport|football|fitness|gym|tournoi|match|athlète|athlete)\b/i, sector: 'sport', direction: 'sport art direction: dynamic diagonal composition, bold condensed headline, high energy contrast', visual: 'action sports photography, dramatic light, motion frozen sharply' },
+  { match: /\b(santé|sante|médical|medical|pharmacie|clinique|docteur|dentaire)\b/i, sector: 'health', direction: 'medical art direction: calm, clean, trustworthy blues and greens, maximum legibility, no decoration over information', visual: 'clean bright photography, soft even light, reassuring expressions' },
+  { match: /\b(mode|beauté|beaute|salon|coiffure|cosmétique|cosmetique|boutique|vêtement|vetement)\b/i, sector: 'fashion-beauty', direction: 'fashion and beauty art direction: editorial, model or product as hero, refined typography, breathing room', visual: 'editorial fashion photography, soft studio light, elegant pose, rich fabric texture' },
+  { match: /\b(immobilier|maison|appartement|terrain|location|villa)\b/i, sector: 'real-estate', direction: 'real-estate art direction: bright trustworthy layout, property as hero, price and contact zone clean if provided', visual: 'architectural photography, daylight, straight lines, inviting interior depth' },
+  { match: /\b(voyage|tourisme|hôtel|hotel|plage|destination|tour)\b/i, sector: 'tourism', direction: 'tourism art direction: dreamy destination hero image, warm light, headline like a postcard, minimal text', visual: 'travel photography, golden hour, vivid natural colours, depth to the horizon' },
+  { match: /\b(voiture|automobile|garage|moto|transport)\b/i, sector: 'automotive', direction: 'automotive art direction: powerful low angle, dark premium background, sharp reflections, bold headline', visual: 'automotive photography, dramatic rim light, glossy reflections' },
+  { match: /\b(culture|musique|art|théâtre|theatre|exposition|livre|cinéma|cinema)\b/i, sector: 'culture', direction: 'cultural art direction: expressive, artistic composition, strong typographic poster tradition, one striking image', visual: 'expressive illustration or photography, theatrical light, rich texture' },
+  { match: /\b(entreprise|business|corporate|bureau|service|agence|consulting)\b/i, sector: 'corporate', direction: 'corporate art direction: serious, credible, structured grid, restrained colours, clear value proposition', visual: 'professional photography of people at work, clean office light, confident posture' },
+  { match: /\b(promo|promotion|solde|vente|réduction|reduction|offre|boutique|magasin)\b/i, sector: 'retail', direction: 'commercial art direction: offer understood in two seconds, product hero, price zone only if a price was provided', visual: 'bright product photography, clean background, vivid but limited colours' },
+];
+
+export function detectSector(prompt: string): { sector: string; direction: string; visual: string } {
+  const found = SECTORS.find((s) => s.match.test(prompt));
+  return found
+    ? { sector: found.sector, direction: found.direction, visual: found.visual }
+    : {
+        sector: 'general',
+        direction: 'warm professional art direction adapted to a local Guinean audience, clear hierarchy, one focal image, no generic template look',
+        visual: 'authentic photography directly about the subject, warm natural light, clear focal point',
+      };
+}
+
+function layoutZones(format: ImageGenerationInput['format'], hasFacts: boolean): string[] {
+  if (format === 'logo-canvas') return ['identity zone only: one centred symbol, clear space around it'];
+  const zones = ['identity zone at the top, discreet', 'headline zone, largest type', 'main visual zone, one hero image'];
+  if (hasFacts) zones.push('information zone with provided details only', 'contact and action zone at the bottom');
+  else zones.push('clean information zone left empty for details to be added in the Studio');
+  return zones;
+}
+
+function supportBrief(format: ImageGenerationInput['format']): string {
+  switch (format) {
+    case 'flyer-a5':
+      return 'A5 print flyer, portrait, safe margins, bleed-aware edges, RGB preview, CMYK-ready contrast, no important element near the trim';
+    case 'poster-a3':
+      return 'A3 poster readable from several metres, portrait, safe margins, bleed-aware edges, very large headline';
+    case 'business-card':
+      return 'business card, small format, minimum readable type, safe margins, nothing near the trim';
+    case 'story':
+      return 'vertical 9:16 story, safe zones top and bottom for interface elements, RGB screen colours';
+    case 'post-square':
+      return 'square social post, RGB screen colours, message readable as a thumbnail';
+    case 'facebook-cover':
+      return 'wide cover banner, central safe area, RGB screen colours';
+    case 'slide':
+      return '16:9 presentation slide, readable from the back of a room, RGB screen colours';
+    default:
+      return 'digital-first design, RGB colours, safe margins, readable at thumbnail size';
+  }
+}
+
+function missingInformation(prompt: string, format: ImageGenerationInput['format'], facts: string[]): string[] {
+  if (format === 'logo-canvas') return [];
+  const missing: string[] = [];
+  const joined = facts.join(' ');
+  if (!/\d{1,2}[/.-]\d{1,2}|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre|samedi|dimanche|lundi|mardi|mercredi|jeudi|vendredi|\d{1,2}\s*h/i.test(joined)) missing.push('date and time not provided');
+  if (!/lieu|adresse/i.test(prompt)) missing.push('place not provided');
+  if (!/(?:\+?\d[\s.-]?){8,}\d/.test(prompt)) missing.push('contact not provided');
+  return missing;
+}
+
+/**
+ * Auto-évaluation interne du BRIEF (grille du référentiel, /100) avant envoi
+ * à FLUX. Elle note la préparation, pas l'image produite : ne jamais
+ * l'afficher à l'utilisateur comme une note de l'image.
+ */
+export function evaluateBriefQuality(brief: DesignBrief): { score: number; breakdown: Record<string, number>; criticalDefects: string[] } {
+  const criticalDefects: string[] = [];
+  if (!brief.headline) criticalDefects.push('no headline extracted');
+  if (brief.headline.length > 48) criticalDefects.push('headline too long to render legibly');
+  if (brief.palette.length > 3) criticalDefects.push('palette not limited');
+  const breakdown = {
+    briefRespect: brief.headline ? 20 : 8,
+    messageEfficiency: brief.objective && brief.audience ? 15 : 8,
+    hierarchyLegibility: brief.hierarchy.length >= 2 ? 15 : 9,
+    composition: brief.zones.length >= 3 ? 15 : 9,
+    visualIdentity: brief.palette.length >= 2 ? 10 : 5,
+    imageQuality: brief.visualStyle ? 10 : 5,
+    technicalQuality: brief.support ? 10 : 5,
+    accessibility: brief.accessibility.includes('4.5:1') ? 5 : 2,
+  };
+  return { score: Object.values(breakdown).reduce((a, b) => a + b, 0), breakdown, criticalDefects };
+}
+
 export function buildDesignBrief(input: ImageGenerationInput): DesignBrief {
   const headline = extractHeadline(input.prompt);
   const providedFacts = extractProvidedFacts(input.prompt);
   const isLogo = input.format === 'logo-canvas';
+  const sector = detectSector(input.prompt);
   return {
     headline,
     objective: inferObjective(input.prompt),
@@ -157,6 +274,12 @@ export function buildDesignBrief(input: ImageGenerationInput): DesignBrief {
     accuracy: providedFacts.length
       ? `only these provided details may appear, spelled exactly: ${providedFacts.map((f) => `"${f}"`).join(', ')}; invent no other date, place, price or contact`
       : 'invent no date, place, price, phone number, website or contact detail: none was provided, so leave that space clean',
+    sector: sector.sector,
+    artDirection: sector.direction,
+    zones: layoutZones(input.format, providedFacts.length > 0),
+    visualStyle: `${sector.visual}, visual leaves clean space for the headline, never depend on the generator for long perfectly spelled text`,
+    support: supportBrief(input.format),
+    missingInfo: missingInformation(input.prompt, input.format, providedFacts),
   };
 }
 
@@ -168,12 +291,16 @@ export function designBriefClauses(input: ImageGenerationInput): string {
     `audience: ${brief.audience}`,
     `tone: ${brief.tone}`,
     `text hierarchy: ${brief.hierarchy.join(' > ')}`,
-    `limited palette of ${brief.palette.length} colours maximum: ${brief.palette.join(' ')}`,
+    `sector ${brief.sector}: ${brief.artDirection}`,
+    `layout zones top to bottom: ${brief.zones.join(' > ')}`,
+    `limited palette of ${brief.palette.length} HEX colours maximum, dominant first: ${brief.palette.join(' ')}`,
+    `visual style: ${brief.visualStyle}`,
+    `support constraints: ${brief.support}`,
     brief.typography,
     brief.composition,
     brief.accessibility,
     brief.accuracy,
-    'quality control: headline spelled exactly, coherent colours, quick-read test passed, no gibberish letters, no fake small text, no watermark',
+    'quality control before delivery: headline spelled exactly, information exact, legibility, contrast, coherent colours, image proportions, brand respected, no overlap, no useless element, clear hierarchy, quick-read test, no gibberish letters, no fake small text, no watermark, never deform a logo',
   ].join(', ');
 }
 
