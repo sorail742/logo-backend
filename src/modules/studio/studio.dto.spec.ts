@@ -4,6 +4,7 @@ import {
   CreateStudioDesignDto,
   ExportStudioDesignDto,
   GenerateStudioImagesDto,
+  StudioWritingDto,
   UpdateStudioDesignDto,
 } from './studio.dto';
 
@@ -133,6 +134,35 @@ describe('énumérations Studio collées', () => {
       style: 'inconnu',
       aspect: 'square',
     });
+    expect(await validate(bad)).not.toHaveLength(0);
+  });
+});
+
+describe('écriture magique', () => {
+  it('action collée et langue régionale normalisées, langue inconnue refusée', async () => {
+    const dto = plainToInstance(StudioWritingDto, {
+      text: '  Notre boutique ouvre ses portes.  ',
+      action: ' Rewrite ',
+      language: 'fr-FR',
+    });
+    expect(dto.text).toBe('Notre boutique ouvre ses portes.');
+    expect(dto.action).toBe('rewrite');
+    expect(dto.language).toBe('fr');
+    expect(await validate(dto)).toHaveLength(0);
+    const bad = plainToInstance(StudioWritingDto, {
+      text: 'Bonjour',
+      action: 'title',
+      language: 'es-ES',
+    });
+    expect(bad.language).toBe('es');
+    expect(await validate(bad)).not.toHaveLength(0);
+  });
+
+  it('texte fait seulement d’espaces et action inconnue refusés', async () => {
+    const empty = plainToInstance(StudioWritingDto, { text: '   ', action: 'title' });
+    expect(empty.text).toBe('');
+    expect(await validate(empty)).not.toHaveLength(0);
+    const bad = plainToInstance(StudioWritingDto, { text: 'Bonjour', action: 'translate' });
     expect(await validate(bad)).not.toHaveLength(0);
   });
 });

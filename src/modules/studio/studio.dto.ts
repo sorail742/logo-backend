@@ -30,6 +30,12 @@ const normalizeOptionalEnum = ({ value }: { value: unknown }) => {
   const normalized = value.trim().toLowerCase();
   return normalized === '' ? undefined : normalized;
 };
+/** Langue collée (« FR », « fr-FR », « en_US ») : sous-tag primaire, espaces seuls = absent. */
+const normalizeOptionalLanguage = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase().split(/[-_]/)[0];
+  return normalized === '' ? undefined : normalized;
+};
 
 export class CreateStudioDesignDto {
   // Nom relu = nom stocké : blancs réduits, espaces seuls refusés
@@ -177,7 +183,7 @@ export class StudioWritingDto {
   @IsIn(['rewrite', 'shorten', 'lengthen', 'title'])
   action!: 'rewrite' | 'shorten' | 'lengthen' | 'title';
 
-  @Transform(normalizeOptionalEnum)
+  @Transform(normalizeOptionalLanguage)
   @IsOptional()
   @IsIn(['fr', 'en'])
   language?: 'fr' | 'en';
