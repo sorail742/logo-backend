@@ -3,13 +3,16 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -22,13 +25,17 @@ import {
   CreateStudioDesignDto,
   CutoutStudioImageDto,
   ExportStudioDesignDto,
+  FavoriteStudioDesignDto,
   GenerateStudioImagesDto,
+  ListStudioDesignsDto,
+  StudioTranslateDto,
   StudioWritingDto,
   UpdateStudioDesignDto,
 } from './studio.dto';
 import { StudioCutoutService } from './studio-cutout.service';
 import { StudioImagesService } from './studio-images.service';
 import { StudioService } from './studio.service';
+import { StudioTranslateService } from './studio-translate.service';
 import { StudioWritingService } from './studio-writing.service';
 
 /** Studio de création : documents de pages et d'éléments, exports d'impression. */
@@ -41,13 +48,15 @@ export class StudioController {
     private readonly images: StudioImagesService,
     private readonly cutouts: StudioCutoutService,
     private readonly writing: StudioWritingService,
+    private readonly translate: StudioTranslateService,
     private readonly audit: AuditService,
   ) {}
 
   @Get('projects/:pid/studio-designs')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
-  list(@Param('pid', ParseUUIDPipe) pid: string) {
-    return this.studio.list(pid);
+  list(@Param('pid', ParseUUIDPipe) pid: string, @Query() q: ListStudioDesignsDto) {
+    return this.studio.list(pid, q.trash ?? false);
   }
 
   @Post('projects/:pid/studio-designs')
@@ -123,7 +132,19 @@ export class StudioController {
     return result;
   }
 
+  /** Traduction FR ↔ EN des textes d'une création (Groq ou repli local étiqueté). */
+  @Post('projects/:pid/studio-translate')
+  @WorkspaceAccess('EDITOR')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async translateTexts(@Param('pid', ParseUUIDPipe) pid: string, @Body() dto: StudioTranslateDto, @CurrentUser() user: AuthUser) {
+    const result = await this.translate.translate(dto);
+    await this.audit.log(projectEvent(pid, user.id, 'studio.translate', { target: dto.target, count: dto.texts.length, provider: result.provider }));
+    return result;
+  }
+
   @Get('studio-designs/:sdid')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   get(@Param('sdid', ParseUUIDPipe) sdid: string) {
     return this.studio.get(sdid);
@@ -143,11 +164,62 @@ export class StudioController {
     return this.studio.duplicate(sdid, user.id);
   }
 
+  /** Favori / non-favori. */
+  @Patch('studio-designs/:sdid/favorite')
+  @WorkspaceAccess('EDITOR')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  favorite(@Param('sdid', ParseUUIDPipe) sdid: string, @Body() dto: FavoriteStudioDesignDto) {
+    return this.studio.setFavorite(sdid, dto.isFavorite);
+  }
+
+  /** Suppression douce : corbeille, restaurable par undelete. */
   @Delete('studio-designs/:sdid')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@Param('sdid', ParseUUIDPipe) sdid: string) {
     return this.studio.remove(sdid);
+  }
+
+  /** Sortie de corbeille. */
+  @Post('studio-designs/:sdid/undelete')
+  @WorkspaceAccess('EDITOR')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  undelete(@Param('sdid', ParseUUIDPipe) sdid: string) {
+    return this.studio.undelete(sdid);
+  }
+
+  /** Historique des versions (instantanés, du plus récent au plus ancien). */
+  @Get('studio-designs/:sdid/versions')
+  @Header('Cache-Control', 'private, no-store')
+  @WorkspaceAccess('VIEWER')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  listVersions(@Param('sdid', ParseUUIDPipe) sdid: string) {
+    return this.studio.listVersions(sdid);
+  }
+
+  /** Restaure un instantané (l'état courant part d'abord dans l'historique). */
+  @Post('studio-designs/:sdid/versions/:vid/restore')
+  @WorkspaceAccess('EDITOR')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  restoreVersion(
+    @Param('sdid', ParseUUIDPipe) sdid: string,
+    @Param('vid', ParseUUIDPipe) vid: string,
+  ) {
+    return this.studio.restoreVersion(sdid, vid);
+  }
+
+  /** Duplique un instantané en nouvelle création du même projet. */
+  @Post('studio-designs/:sdid/versions/:vid/duplicate')
+  @WorkspaceAccess('EDITOR')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  duplicateVersion(
+    @Param('sdid', ParseUUIDPipe) sdid: string,
+    @Param('vid', ParseUUIDPipe) vid: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.studio.duplicateVersion(sdid, vid, user.id);
   }
 
   @Post('studio-designs/:sdid/export')

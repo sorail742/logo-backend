@@ -300,7 +300,11 @@ export class WebsitesService {
   // ─── Routes publiques ───
 
   /** Page d'un site en ligne ; la visite est comptée sans toucher à sa date de modification. */
-  async publicHtml(slug: string) {
+  async publicHtml(rawSlug: string) {
+    // Adresse collée ou tapée à la main (« Café_Conakry », espaces aux bords) :
+    // même forme canonique que celle stockée à la définition de l'adresse.
+    const slug = normalizeSiteSlug(rawSlug) as string;
+    if (!slug) throw new NotFoundException('Site introuvable');
     const site = await this.prisma.website.findUnique({
       where: { slug },
       select: { id: true, html: true, published: true, project: { select: { deletedAt: true } } },

@@ -5,6 +5,11 @@ export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString('base64url');
 }
 
+/** Jeton public collé depuis un lien (WhatsApp, e-mail) : bords trimés, casse conservée (base64url). */
+export function cleanPublicToken(token: string): string {
+  return typeof token === 'string' ? token.trim() : token;
+}
+
 /** Empreinte SHA-256 : seuls les hachages des jetons sont stockés en base. */
 export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');

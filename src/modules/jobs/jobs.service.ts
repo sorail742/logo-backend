@@ -1,6 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import {
-  BadRequestException,
   ConflictException,
   ForbiddenException,
   NotFoundException,
@@ -19,6 +18,7 @@ import Redis from 'ioredis';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { REDIS } from '../../common/redis/redis.module';
 import { StorageService } from '../../common/storage/storage.service';
+import { normalizeIdempotencyKey } from '../../common/utils/idempotency.util';
 import { slugify } from '../../common/utils/slug.util';
 import { IMAGE_ASPECTS, IMAGE_STYLES } from '../../shared/ai-schemas';
 import { FREE_DAILY_QUOTAS } from '../../shared/credit-costs';
@@ -62,7 +62,7 @@ export class JobsService implements OnModuleInit {
    * une même transaction, puis mise en file BullMQ. Renvoie l'identifiant de la tâche.
    */
   async enqueue(p: EnqueueParams): Promise<{ jobId: string; costCredits: number }> {
-    const key = validateIdempotencyKey(p.idempotencyKey);
+    const key = normalizeIdempotencyKey(p.idempotencyKey);
     const redisKey = `idem:gen:${p.workspaceId}:${key}`;
 
     const reserved = await this.redis.set(redisKey, 'pending', 'EX', IDEMPOTENCY_TTL_S, 'NX');
@@ -2032,15 +2032,6 @@ export class JobsService implements OnModuleInit {
   isTerminal(status: JobStatus) {
     return TERMINAL.has(status);
   }
-}
-
-function validateIdempotencyKey(key: string | undefined): string {
-  if (!key || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) {
-    throw new BadRequestException(
-      'En-tête Idempotency-Key obligatoire (8 à 128 caractères alphanumériques, - ou _)',
-    );
-  }
-  return key;
 }
 
 /** Résultat sans fichier ni lien : ce que voit un lecteur non autorisé à télécharger. */

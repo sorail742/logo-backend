@@ -50,6 +50,16 @@ const normalizeSizes = ({ value }: { value: unknown }) =>
     ? [...new Set(value.map((n) => (typeof n === 'string' ? Number(n.trim()) : n)))]
     : value;
 
+/** Identifiant collé (espaces aux bords, majuscules) : forme canonique minuscule. */
+const normalizeUuid = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+
+/** Identifiant facultatif : espaces seuls = absent ; `null` explicite conservé. */
+const normalizeOptionalUuid = ({ value }: { value: unknown }) => {
+  const normalized = normalizeUuid({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
 export class GenerateLogosDto {
   @ApiProperty({ enum: LOGO_TYPES, description: 'LOGO-01' })
   @Transform(normalizeEnum)
@@ -94,6 +104,7 @@ export class GenerateLogosDto {
 
   @ApiPropertyOptional({ description: 'Logo du projet servant de référence à la relance' })
   @IsOptional()
+  @Transform(normalizeOptionalUuid)
   @IsUUID()
   referenceLogoId?: string;
 }
@@ -123,10 +134,21 @@ export class ImportLogoDto {
   palette?: string[];
 }
 
+
+/** Booléen de requête collé (« TRUE », « false ») ; autre texte refusé par IsBoolean. */
+const normalizeBooleanQuery = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === '') return undefined;
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return value;
+};
+
 export class ListLogosDto {
   @ApiPropertyOptional()
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Transform(normalizeBooleanQuery)
   @IsBoolean()
   favorites?: boolean;
 }
@@ -160,6 +182,7 @@ export class SaveVersionDto {
 export class VariantsDto {
   @ApiPropertyOptional({ description: 'Version à décliner (par défaut : la dernière)' })
   @IsOptional()
+  @Transform(normalizeOptionalUuid)
   @IsUUID()
   versionId?: string;
 }

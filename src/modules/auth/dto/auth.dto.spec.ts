@@ -98,6 +98,17 @@ describe('codes d’authentification', () => {
     expect((await validate(plainToInstance(GoogleLoginDto, { idToken: ' ' }))).length).toBeGreaterThan(0);
   });
 
+  it('borne les jetons à 8192 caractères, refus propre avant vérification', async () => {
+    const ok = 'a'.repeat(8192);
+    const tooLong = 'a'.repeat(8193);
+    expect(await validate(plainToInstance(GoogleLoginDto, { idToken: ok }))).toHaveLength(0);
+    expect((await validate(plainToInstance(GoogleLoginDto, { idToken: tooLong }))).length).toBeGreaterThan(0);
+    expect((await validate(plainToInstance(TokenDto, { token: tooLong }))).length).toBeGreaterThan(0);
+    expect(
+      (await validate(plainToInstance(ResetPasswordDto, { token: tooLong, password: 'motdepasse1' }))).length,
+    ).toBeGreaterThan(0);
+  });
+
   it('refuse toujours un code ou un téléphone invalides après normalisation', async () => {
     expect((await validate(plainToInstance(TotpCodeDto, { code: '12 34' }))).length).toBeGreaterThan(0);
     expect(

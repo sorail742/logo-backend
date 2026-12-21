@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Patch } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, HttpStatus, Patch } from '@nestjs/common';
 import { ApiBearerAuth, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsOptional, IsString, IsUrl, Length, Matches } from 'class-validator';
+import { IsOptional, IsString, IsUrl, Length, Matches, MaxLength } from 'class-validator';
 
 /** Même règle qu'à l'inscription : blancs du nom réduits avant stockage. */
 const normalizeName = ({ value }: { value: unknown }) =>
@@ -55,6 +55,9 @@ export class UpdateMeDto {
   @Transform(normalizeAvatarUrl)
   @IsOptional()
   @IsUrl({ protocols: ['https'], require_protocol: true })
+  // URL signée réelle bien en deçà ; au-delà, refus propre au lieu d'une
+  // valeur démesurée stockée puis renvoyée à chaque profil (corps 16 Mo).
+  @MaxLength(2048)
   avatarUrl?: string;
 
   @ApiPropertyOptional({ enum: ['fr', 'en'] })
@@ -77,6 +80,7 @@ export class UsersController {
   constructor(private readonly users: UsersService) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   me(@CurrentUser() user: AuthUser) {
     return this.users.profile(user.id);
   }
@@ -94,6 +98,7 @@ export class UsersController {
 
   /** Export des données personnelles (§14.3). */
   @Get('export')
+  @Header('Cache-Control', 'private, no-store')
   export(@CurrentUser() user: AuthUser) {
     return this.users.exportData(user.id);
   }

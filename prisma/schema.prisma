@@ -444,12 +444,29 @@ model StudioDesign {
   height      Int
   doc         Json // DesignDoc validé (render/design-doc.ts)
   thumbnail   String? // aperçu PNG en data URL, produit par l'éditeur
+  isFavorite  Boolean  @default(false)
+  deletedAt   DateTime? // corbeille : suppression douce, restaurable (undelete)
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versions    StudioDesignVersion[]
 
   @@index([projectId, updatedAt])
+}
+
+// Instantané d'une création du Studio, pris avant chaque sauvegarde qui
+// change le document (20 au plus par création, les plus anciens purgés).
+model StudioDesignVersion {
+  id        String       @id @default(uuid())
+  designId  String
+  name      String
+  doc       Json // DesignDoc validé au moment de l'instantané
+  thumbnail String?
+  createdAt DateTime     @default(now())
+  design    StudioDesign @relation(fields: [designId], references: [id], onDelete: Cascade)
+
+  @@index([designId, createdAt])
 }
 
 // ─── Génération et bibliothèque ───

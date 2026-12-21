@@ -8,6 +8,15 @@ export interface ParsedCsv {
 
 const stripBom = (s: string) => (s.charCodeAt(0) === 0xfeff ? s.slice(1) : s);
 
+/** En-tête collé depuis Excel FR (« Numéro », « Nom imprimé », « quantité ») : forme canonique sans accent. */
+const normalizeHeader = (h: string) =>
+  h
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s-]+/g, '_');
+
 export function splitCsvLine(line: string, sep: string): string[] {
   const out: string[] = [];
   let cur = '';
@@ -37,7 +46,7 @@ export function parseCsv(text: string): ParsedCsv {
   if (!lines.length) return { header: [], rows: [] };
   const first = lines[0];
   const sep = (first.match(/;/g)?.length ?? 0) > (first.match(/,/g)?.length ?? 0) ? ';' : ',';
-  const header = splitCsvLine(first, sep).map((h) => h.trim().toLowerCase());
+  const header = splitCsvLine(first, sep).map(normalizeHeader);
   const rows = lines.slice(1).map((line) => {
     const cells = splitCsvLine(line, sep).map((c) => c.trim());
     return Object.fromEntries(header.map((h, i) => [h, cells[i] ?? '']));

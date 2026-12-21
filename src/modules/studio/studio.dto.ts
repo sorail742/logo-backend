@@ -82,25 +82,96 @@ export class UpdateStudioDesignDto {
   thumbnail?: string;
 }
 
+/** Booléen de requête collé (« TRUE », « false ») ; autre texte refusé par IsBoolean. */
+const normalizeBooleanQuery = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === '') return undefined;
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return value;
+};
+
+/** Liste des créations d'un projet ; ?trash=true = corbeille seulement. */
+export class ListStudioDesignsDto {
+  @ApiPropertyOptional({ description: 'Afficher la corbeille' })
+  @Transform(normalizeBooleanQuery)
+  @IsOptional()
+  @IsBoolean()
+  trash?: boolean;
+}
+
+/** Marquer / démarquer une création comme favorite. */
+export class FavoriteStudioDesignDto {
+  @IsBoolean()
+  isFavorite!: boolean;
+}
+
 export class ExportStudioDesignDto {
   @Transform(normalizeEnum)
-  @IsIn(['pdf', 'svg'])
-  format!: 'pdf' | 'svg';
+  @IsIn(['pdf', 'svg', 'jpg'])
+  format!: 'pdf' | 'svg' | 'jpg';
 
   @ApiPropertyOptional({
-    description: 'Pages à exporter (indices à partir de 0) ; toutes par défaut',
+    description:
+      'Pages à exporter (indices à partir de 0) ; toutes les pages visibles par défaut, pages masquées toujours exclues',
   })
+  // Doublons retirés et ordre croissant dès l'entrée : la sélection relue est
+  // exactement celle qui sera exportée.
+  @Transform(({ value }) =>
+    Array.isArray(value) ? [...new Set(value)].sort((a, b) => (a as number) - (b as number)) : value,
+  )
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(30)
   @IsInt({ each: true })
   @Min(0, { each: true })
+  @Max(29, { each: true })
   pages?: number[];
 
   @ApiPropertyOptional({ description: 'Traits de coupe (formats imprimés)' })
   @IsOptional()
   @IsBoolean()
   cropMarks?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Joindre les notes des pages exportées (pages de fin en PDF, notes.txt sinon)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  includeNotes?: boolean;
+
+  @ApiPropertyOptional({ description: 'Qualité JPG (40 à 100) ; 92 par défaut' })
+  @IsOptional()
+  @IsInt()
+  @Min(40)
+  @Max(100)
+  quality?: number;
+}
+
+/** Traduction des textes d'une création (FR ↔ EN, jamais de fait inventé). */
+export class StudioTranslateDto {
+  // Textes trimés un par un, ordre et nombre conservés (correspondance
+  // texte ↔ élément) ; un texte fait seulement d'espaces est refusé au
+  // lieu de partir en traduction pour rien.
+  @Transform(({ value }) =>
+    Array.isArray(value)
+      ? value.map((text) => (typeof text === 'string' ? text.trim() : text))
+      : value,
+  )
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(80)
+  @IsString({ each: true })
+  @MinLength(1, { each: true })
+  @MaxLength(500, { each: true })
+  texts!: string[];
+
+  // Langue régionale collée (« fr-FR ») : sous-tag primaire, comme
+  // l'écriture magique ; vide ou inconnue toujours refusée.
+  @Transform(normalizeOptionalLanguage)
+  @IsIn(['fr', 'en'])
+  target!: 'fr' | 'en';
 }
 
 /** Lot de 4 images pour le Studio (fournisseur IA ; démonstration générative par défaut). */

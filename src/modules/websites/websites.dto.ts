@@ -26,6 +26,16 @@ export function normalizeSiteSlug(value: unknown): unknown {
 }
 
 /** Modification du site : contenu (validé par le schéma partagé avec le rendu), adresse, logo. */
+/** Identifiant collé (espaces aux bords, majuscules) : forme canonique minuscule. */
+const normalizeUuid = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+
+/** Identifiant facultatif : espaces seuls = absent ; `null` explicite conservé. */
+const normalizeOptionalUuid = ({ value }: { value: unknown }) => {
+  const normalized = normalizeUuid({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
 export class UpdateWebsiteDto {
   @ApiPropertyOptional({ description: 'Contenu complet du site (sections, couleurs, polices…)' })
   @IsOptional()
@@ -42,6 +52,7 @@ export class UpdateWebsiteDto {
   @ApiPropertyOptional({ description: 'Logo affiché ; null : favori ou plus récent du projet' })
   @IsOptional()
   @ValidateIf((_o, value) => value !== null)
+  @Transform(normalizeOptionalUuid)
   @IsUUID()
   logoId?: string | null;
 }

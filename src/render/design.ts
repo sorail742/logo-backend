@@ -489,9 +489,21 @@ export function renderElement(el: DesignElement, ctx: DynamicTextContext = {}) {
   }
   if (el.opacity < 1) outer.push(`opacity="${n(el.opacity)}"`);
   if (el.blend && el.blend !== 'normal') outer.push(`style="mix-blend-mode:${el.blend}"`);
+  // Métadonnées d'accessibilité/animation : le SVG exporté les conserve sans
+  // changer le rendu (l'animation se joue dans l'éditeur et la présentation).
+  if (el.type === 'image' && el.alt?.trim())
+    outer.push(`role="img" aria-label="${escapeXml(el.alt.trim())}"`);
+  if (el.animation) {
+    outer.push(`data-animation="${el.animation.kind}"`);
+    if (el.animation.durationMs) outer.push(`data-animation-duration="${n(el.animation.durationMs)}"`);
+  }
   const defsMarkup = defs.length ? `<defs>${defs.join('')}</defs>` : '';
   const attrs = outer.map((attr) => ` ${attr}`).join('');
-  return `<g${attrs}>${defsMarkup}<g transform="${elementTransform(el)}">${body}</g></g>`;
+  const group = `<g${attrs}>${defsMarkup}<g transform="${elementTransform(el)}">${body}</g></g>`;
+  // Lien validé http(s)/wa.me à l'entrée (design-doc) : cliquable dans le SVG.
+  return el.link
+    ? `<a href="${escapeXml(el.link)}" xlink:href="${escapeXml(el.link)}">${group}</a>`
+    : group;
 }
 
 export function renderBackground(

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -32,6 +33,7 @@ export class BrandKitsController {
   ) {}
 
   @Get('projects/:pid/brand-kits')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   list(@Param('pid', ParseUUIDPipe) pid: string, @CurrentWorkspace() ws: WorkspaceContext) {
     return this.kits.list(pid, ws.canDownload);
@@ -54,6 +56,7 @@ export class BrandKitsController {
   }
 
   @Get('brand-kits/:kid')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   get(@Param('kid', ParseUUIDPipe) kid: string, @CurrentWorkspace() ws: WorkspaceContext) {
     return this.kits.get(kid, ws.canDownload);
@@ -150,6 +153,8 @@ export class PublicKitController {
   constructor(private readonly kits: BrandKitsService) {}
 
   @Get(':token')
+  // Contenu déverrouillé par jeton/mot de passe : jamais mis en cache.
+  @Header('Cache-Control', 'private, no-store')
   @ApiHeader({ name: 'X-Kit-Password', required: false })
   get(@Param('token') token: string, @Headers('x-kit-password') password?: string) {
     return this.kits.publicKit(token, password || undefined);

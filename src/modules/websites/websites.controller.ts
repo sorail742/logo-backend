@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   NotFoundException,
@@ -43,6 +44,7 @@ export class WebsitesController {
   ) {}
 
   @Get('projects/:pid/website')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   get(@Param('pid', ParseUUIDPipe) pid: string) {
     return this.websites.get(pid);
@@ -103,6 +105,7 @@ export class WebsitesController {
   }
 
   @Get('websites/:webid/brand')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   brand(@Param('webid', ParseUUIDPipe) webid: string) {
     return this.websites.brand(webid);
@@ -124,6 +127,7 @@ export class WebsitesController {
   }
 
   @Get('websites/:webid/messages')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   messages(@Param('webid', ParseUUIDPipe) webid: string) {
     return this.websites.messages(webid);
@@ -177,7 +181,7 @@ export class PublicWebsiteController {
   @Get('sites/:slug')
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
   async page(@Param('slug') slug: string, @Res() res: Response) {
-    const html = await this.websites.publicHtml(slug.toLowerCase());
+    const html = await this.websites.publicHtml(slug);
     res.setHeader('Cache-Control', 'no-cache');
     res.type('text/html; charset=utf-8').send(html);
   }

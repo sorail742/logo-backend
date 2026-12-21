@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -38,6 +39,7 @@ export class SignaturesController {
   ) {}
 
   @Get('projects/:pid/signatures')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   list(@Param('pid', ParseUUIDPipe) pid: string) {
     return this.signatures.list(pid);
@@ -81,6 +83,7 @@ export class SignaturesController {
   }
 
   @Get('signatures/:sid')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   get(@Param('sid', ParseUUIDPipe) sid: string) {
     return this.signatures.get(sid);
@@ -106,12 +109,14 @@ export class SignaturesController {
   }
 
   @Get('signatures/:sid/html')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   html(@Param('sid', ParseUUIDPipe) sid: string) {
     return this.signatures.html(sid);
   }
 
   @Get('signatures/:sid/file')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   file(@Param('sid', ParseUUIDPipe) sid: string) {
     return this.signatures.fileUrl(sid);

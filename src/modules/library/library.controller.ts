@@ -1,7 +1,7 @@
 import { Controller, Get, Param, ParseIntPipe, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiProduces, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -28,6 +28,20 @@ const normalizeOptionalLower = ({ value }: { value: unknown }) => {
   if (typeof value !== 'string') return value;
   const normalized = value.trim().toLowerCase();
   return normalized === '' ? undefined : normalized;
+};
+
+/** Langue régionale collée (« fr-FR », « en_US ») : sous-tag primaire, espaces seuls = absent. */
+const normalizeOptionalLanguage = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase().split(/[-_]/)[0];
+  return normalized === '' ? undefined : normalized;
+};
+
+/** Page collée (« 2 ») ; vide = première page, texte illisible refusé par IsInt. */
+const normalizeOptionalPage = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim();
+  return normalized === '' ? undefined : Number(normalized);
 };
 
 export class SearchIconsDto {
@@ -57,7 +71,7 @@ export class SearchPhotosDto {
 
   @ApiPropertyOptional({ default: 1 })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(normalizeOptionalPage)
   @IsInt()
   @Min(1)
   @Max(50)
@@ -71,7 +85,7 @@ export class SearchPhotosDto {
 
   @ApiPropertyOptional({ enum: ['fr', 'en'], description: 'Langue de la recherche' })
   @IsOptional()
-  @Transform(normalizeOptionalLower)
+  @Transform(normalizeOptionalLanguage)
   @IsIn(['fr', 'en'])
   locale?: 'fr' | 'en';
 }

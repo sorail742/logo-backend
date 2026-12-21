@@ -58,3 +58,13 @@ describe('message du formulaire de contact', () => {
     expect(errors.map((e) => e.property).sort()).toEqual(['message', 'name']);
   });
 });
+
+describe('logo affiché du site collé', () => {
+  it('identifiant trimé en minuscules, espaces seuls = absent, null conservé', async () => {
+    const dto = plainToInstance(UpdateWebsiteDto, { logoId: '  AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA ' });
+    expect(dto.logoId).toBe('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    expect(await validate(dto)).toHaveLength(0);
+    expect(plainToInstance(UpdateWebsiteDto, { logoId: '   ' }).logoId).toBeUndefined();
+    expect(plainToInstance(UpdateWebsiteDto, { logoId: null }).logoId).toBeNull();
+  });
+});

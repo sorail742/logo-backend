@@ -42,10 +42,10 @@ describe('détourage IA du Studio', () => {
       .mockResolvedValue(
         new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } }),
       );
-    const first = await service.cutout(ctx, IMAGE, 'k1');
+    const first = await service.cutout(ctx, IMAGE, 'cle-detourage-1');
     expect(first.costCredits).toBe(1);
     expect(first.mask).toBe(`data:image/png;base64,${PNG.toString('base64')}`);
-    const again = await service.cutout(ctx, IMAGE, 'k1');
+    const again = await service.cutout(ctx, IMAGE, 'cle-detourage-1');
     expect(again).toEqual(first);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(credits.debit).toHaveBeenCalledTimes(1);
@@ -56,7 +56,7 @@ describe('détourage IA du Studio', () => {
   it('fournisseur en échec : crédit rendu, 502', async () => {
     const { service, credits } = setup('cle');
     jest.spyOn(global, 'fetch').mockResolvedValue(new Response('quota', { status: 402 }));
-    await expect(service.cutout(ctx, IMAGE, 'k2')).rejects.toMatchObject({ status: 502 });
+    await expect(service.cutout(ctx, IMAGE, 'cle-detourage-2')).rejects.toMatchObject({ status: 502 });
     expect(credits.debit).toHaveBeenCalledTimes(1);
     expect(credits.credit).toHaveBeenCalledWith(
       expect.anything(),
@@ -70,6 +70,8 @@ describe('détourage IA du Studio', () => {
       status: 400,
     });
     await expect(service.cutout(ctx, IMAGE, undefined)).rejects.toMatchObject({ status: 400 });
+    await expect(service.cutout(ctx, IMAGE, '        ')).rejects.toMatchObject({ status: 400 });
+    await expect(service.cutout(ctx, IMAGE, 'a'.repeat(129))).rejects.toMatchObject({ status: 400 });
     expect(credits.debit).not.toHaveBeenCalled();
   });
 });

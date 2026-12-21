@@ -27,4 +27,13 @@ describe('brand-kits.dto', () => {
     const bad = plainToInstance(ShareKitDto, { enabled: true, expiresAt: ' demain ' });
     expect((await validate(bad)).length).toBeGreaterThan(0);
   });
+
+  it('révocation jamais bloquée par un mot de passe ou une date périmés', async () => {
+    const dto = plainToInstance(ShareKitDto, {
+      enabled: false,
+      password: ' ab ',
+      expiresAt: ' demain ',
+    });
+    expect(await validate(dto)).toHaveLength(0);
+  });
 });

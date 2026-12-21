@@ -35,6 +35,13 @@ import { JobEventsService } from './job-events.service';
 import { IMAGE_ASPECTS, IMAGE_STYLES } from '../../shared/ai-schemas';
 import { JobsService } from './jobs.service';
 
+
+/** Paramètre de requête collé (« TRUE », « Recent », espaces) ramené à sa forme canonique ; vide = absent. */
+function normalizeQueryValue(value: string | undefined): string | undefined {
+  const normalized = value?.trim().toLowerCase();
+  return normalized ? normalized : undefined;
+}
+
 @ApiTags('jobs')
 @ApiBearerAuth()
 @Controller()
@@ -47,6 +54,7 @@ export class JobsController {
   // Lecture d'état sondée pendant les générations (toutes les 1 à 2 s) :
   // le plafond global de 60/min la couperait en pleine génération.
   @Get('jobs/:jid')
+  @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 240, ttl: 60_000 } })
   @WorkspaceAccess('VIEWER')
   get(@Param('jid', ParseUUIDPipe) jid: string, @CurrentWorkspace() ws: WorkspaceContext) {
@@ -116,6 +124,60 @@ export class JobsController {
     @Query('coherentDates') coherentDates?: string,
     @Query('withMimeType') withMimeType?: string,
   ) {
+    // Valeurs collées (majuscules, espaces, vide) normalisées avant validation, comme les DTO.
+    limit = limit?.trim() ? limit.trim() : undefined;
+    sort = normalizeQueryValue(sort);
+    style = normalizeQueryValue(style);
+    aspect = normalizeQueryValue(aspect);
+    provider = normalizeQueryValue(provider);
+    period = normalizeQueryValue(period);
+    cost = normalizeQueryValue(cost);
+    favorite = normalizeQueryValue(favorite);
+    withPalette = normalizeQueryValue(withPalette);
+    withTitle = normalizeQueryValue(withTitle);
+    withoutFavorite = normalizeQueryValue(withoutFavorite);
+    withoutTitle = normalizeQueryValue(withoutTitle);
+    withoutPalette = normalizeQueryValue(withoutPalette);
+    withStyle = normalizeQueryValue(withStyle);
+    withoutStyle = normalizeQueryValue(withoutStyle);
+    multipleImages = normalizeQueryValue(multipleImages);
+    singleImage = normalizeQueryValue(singleImage);
+    allFavorites = normalizeQueryValue(allFavorites);
+    allTitled = normalizeQueryValue(allTitled);
+    partiallyFavorites = normalizeQueryValue(partiallyFavorites);
+    partiallyTitled = normalizeQueryValue(partiallyTitled);
+    nonSquare = normalizeQueryValue(nonSquare);
+    nonPortrait = normalizeQueryValue(nonPortrait);
+    nonLandscape = normalizeQueryValue(nonLandscape);
+    richPalette = normalizeQueryValue(richPalette);
+    simplePalette = normalizeQueryValue(simplePalette);
+    detailedPrompt = normalizeQueryValue(detailedPrompt);
+    concisePrompt = normalizeQueryValue(concisePrompt);
+    withoutPrompt = normalizeQueryValue(withoutPrompt);
+    withPrompt = normalizeQueryValue(withPrompt);
+    withAspect = normalizeQueryValue(withAspect);
+    withoutAspect = normalizeQueryValue(withoutAspect);
+    withDimensions = normalizeQueryValue(withDimensions);
+    withoutDimensions = normalizeQueryValue(withoutDimensions);
+    withDuration = normalizeQueryValue(withDuration);
+    withoutDuration = normalizeQueryValue(withoutDuration);
+    withProvider = normalizeQueryValue(withProvider);
+    withoutProvider = normalizeQueryValue(withoutProvider);
+    withSize = normalizeQueryValue(withSize);
+    withoutSize = normalizeQueryValue(withoutSize);
+    withFinishedAt = normalizeQueryValue(withFinishedAt);
+    withoutFinishedAt = normalizeQueryValue(withoutFinishedAt);
+    withStartedAt = normalizeQueryValue(withStartedAt);
+    withoutStartedAt = normalizeQueryValue(withoutStartedAt);
+    withCreatedAt = normalizeQueryValue(withCreatedAt);
+    withoutCreatedAt = normalizeQueryValue(withoutCreatedAt);
+    withCost = normalizeQueryValue(withCost);
+    withoutCost = normalizeQueryValue(withoutCost);
+    incoherentDates = normalizeQueryValue(incoherentDates);
+    coherentDates = normalizeQueryValue(coherentDates);
+    withMimeType = normalizeQueryValue(withMimeType);
+    palette = palette?.trim() ? palette.split(',').map((c) => c.trim().toLowerCase()).join(',') : undefined;
+    q = q?.replace(/\s+/g, ' ').trim() || undefined;
     const parsed = limit === undefined ? undefined : Number(limit);
     if (parsed !== undefined && (!Number.isInteger(parsed) || parsed < 1 || parsed > 24)) {
       throw new BadRequestException('limit doit être un entier entre 1 et 24');
@@ -352,6 +414,7 @@ export class JobsController {
   @WorkspaceAccess('VIEWER')
   @Header('Cache-Control', 'private, no-store')
   recentPrompts(@Param('pid', ParseUUIDPipe) pid: string, @Query('limit') limit?: string) {
+    limit = limit?.trim() ? limit.trim() : undefined;
     const parsed = limit === undefined ? undefined : Number(limit);
     if (parsed !== undefined && (!Number.isInteger(parsed) || parsed < 1 || parsed > 12)) {
       throw new BadRequestException('limit doit être un entier entre 1 et 12');
@@ -409,6 +472,7 @@ export class JobsController {
     @CurrentWorkspace() ws: WorkspaceContext,
     @Res() res: Response,
   ) {
+    download = normalizeQueryValue(download);
     if (download !== undefined && download !== 'true' && download !== 'false') {
       throw new BadRequestException('Paramètre download invalide (true ou false)');
     }

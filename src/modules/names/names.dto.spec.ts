@@ -1,7 +1,7 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { GenerateLogosDto } from '../logos/logos.dto';
-import { GenerateNamesDto, PublicNameTryDto } from './names.dto';
+import { GenerateNamesDto, ListNamesDto, PublicNameTryDto } from './names.dto';
 
 describe('retour de relance (noms et logos)', () => {
   it('réduit les blancs internes avant envoi au fournisseur', async () => {
@@ -77,5 +77,18 @@ describe('essai public : énumérations collées', () => {
     const bad = plainToInstance(PublicNameTryDto, { entityType: '  ', sector: 'Éducation', language: ' ' });
     expect(bad.language).toBeUndefined();
     expect((await validate(bad)).length).toBeGreaterThan(0);
+  });
+});
+
+describe('liste des noms : booléens de requête collés', () => {
+  it('accepte « TRUE »/« false », espaces seuls = absent, texte illisible refusé', async () => {
+    const dto = plainToInstance(ListNamesDto, { favorites: ' TRUE ', rejected: 'False' });
+    expect(dto.favorites).toBe(true);
+    expect(dto.rejected).toBe(false);
+    const blank = plainToInstance(ListNamesDto, { favorites: '  ', rejected: '' });
+    expect(blank.favorites).toBeUndefined();
+    expect(blank.rejected).toBeUndefined();
+    expect(await validate(blank)).toHaveLength(0);
+    expect(await validate(plainToInstance(ListNamesDto, { rejected: 'oui' }))).not.toHaveLength(0);
   });
 });

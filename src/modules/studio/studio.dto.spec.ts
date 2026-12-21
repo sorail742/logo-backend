@@ -3,7 +3,10 @@ import { validate } from 'class-validator';
 import {
   CreateStudioDesignDto,
   ExportStudioDesignDto,
+  FavoriteStudioDesignDto,
   GenerateStudioImagesDto,
+  ListStudioDesignsDto,
+  StudioTranslateDto,
   StudioWritingDto,
   UpdateStudioDesignDto,
 } from './studio.dto';
@@ -164,5 +167,65 @@ describe('écriture magique', () => {
     expect(await validate(empty)).not.toHaveLength(0);
     const bad = plainToInstance(StudioWritingDto, { text: 'Bonjour', action: 'translate' });
     expect(await validate(bad)).not.toHaveLength(0);
+  });
+});
+
+describe('export Studio — sélection, notes, qualité', () => {
+  it('pages dédupliquées et triées, format JPG normalisé', async () => {
+    const dto = plainToInstance(ExportStudioDesignDto, {
+      format: ' JPG ',
+      pages: [2, 0, 2, 1],
+      includeNotes: true,
+      quality: 70,
+    });
+    expect(dto.format).toBe('jpg');
+    expect(dto.pages).toEqual([0, 1, 2]);
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('qualité hors 40..100, page négative ou au-delà de 30 pages refusées', async () => {
+    for (const patch of [{ quality: 39 }, { quality: 101 }, { quality: 70.5 }, { pages: [-1] }, { pages: [30] }, { pages: [1.5] }]) {
+      const dto = plainToInstance(ExportStudioDesignDto, { format: 'pdf', ...patch });
+      expect(await validate(dto)).not.toHaveLength(0);
+    }
+  });
+});
+
+describe('corbeille, favori, traduction', () => {
+  it('trash collé normalisé, autre texte refusé', async () => {
+    expect(plainToInstance(ListStudioDesignsDto, { trash: ' TRUE ' }).trash).toBe(true);
+    expect(plainToInstance(ListStudioDesignsDto, { trash: 'false' }).trash).toBe(false);
+    expect(plainToInstance(ListStudioDesignsDto, {}).trash).toBeUndefined();
+    const bad = plainToInstance(ListStudioDesignsDto, { trash: 'oui' });
+    expect(await validate(bad)).not.toHaveLength(0);
+  });
+
+  it('favori : booléen strict', async () => {
+    expect(await validate(plainToInstance(FavoriteStudioDesignDto, { isFavorite: true }))).toHaveLength(0);
+    expect(await validate(plainToInstance(FavoriteStudioDesignDto, { isFavorite: 'oui' }))).not.toHaveLength(0);
+    expect(await validate(plainToInstance(FavoriteStudioDesignDto, {}))).not.toHaveLength(0);
+  });
+
+  it('traduction : 1..80 textes de 500 caractères au plus, cible fr/en', async () => {
+    const ok = plainToInstance(StudioTranslateDto, { texts: ['Bonjour'], target: ' EN ' });
+    expect(ok.target).toBe('en');
+    expect(await validate(ok)).toHaveLength(0);
+    const regional = plainToInstance(StudioTranslateDto, {
+      texts: ['  Bonjour  ', 'Merci'],
+      target: 'fr-FR',
+    });
+    expect(regional.texts).toEqual(['Bonjour', 'Merci']);
+    expect(regional.target).toBe('fr');
+    expect(await validate(regional)).toHaveLength(0);
+    for (const patch of [
+      { texts: [], target: 'en' },
+      { texts: Array(81).fill('x'), target: 'en' },
+      { texts: ['a'.repeat(501)], target: 'fr' },
+      { texts: ['Bonjour'], target: 'es' },
+      { texts: ['Bonjour', '   '], target: 'en' },
+      { texts: [42], target: 'en' },
+    ]) {
+      expect(await validate(plainToInstance(StudioTranslateDto, patch))).not.toHaveLength(0);
+    }
   });
 });

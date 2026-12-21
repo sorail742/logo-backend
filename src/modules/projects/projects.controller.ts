@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -32,6 +33,7 @@ export class ProjectsController {
   ) {}
 
   @Get('workspaces/:wid/projects')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   list(
     @Param('wid', ParseUUIDPipe) wid: string,
@@ -59,6 +61,7 @@ export class ProjectsController {
   }
 
   @Get('projects/:pid')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   get(@Param('pid', ParseUUIDPipe) pid: string, @CurrentUser() user: AuthUser) {
     return this.projects.get(pid, user.id);
@@ -75,6 +78,7 @@ export class ProjectsController {
   }
 
   @Get('projects/:pid/activity')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   activity(@Param('pid', ParseUUIDPipe) pid: string) {
     return this.projects.activity(pid);

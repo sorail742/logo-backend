@@ -69,6 +69,44 @@ export const BLEND_MODES = [
   'luminosity',
 ] as const;
 
+/** Animation d'entrée de l'élément (présentation/aperçu ; métadonnée à l'export). */
+export const ANIMATION_KINDS = ['fade', 'rise', 'zoom', 'spin', 'pulse', 'float'] as const;
+const animationSchema = z.object({
+  kind: z.enum(ANIMATION_KINDS),
+  durationMs: num(50, 10_000).optional(),
+});
+export type ElementAnimation = z.infer<typeof animationSchema>;
+
+/**
+ * Lien cliquable de l'élément : http(s) seulement, ou « wa.me/… » collé sans
+ * schéma (normalisé en https). Jamais d'identifiants dans l'URL, jamais un
+ * autre schéma (javascript:, data:…) — le lien finit en annotation PDF et en
+ * <a> SVG exportés.
+ */
+const linkSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2048)
+  .transform((value) => (/^wa\.me\//i.test(value) ? `https://${value}` : value))
+  .refine((value) => {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      !!url.hostname &&
+      !url.username &&
+      !url.password
+    );
+  }, 'Lien attendu en http(s) ou wa.me')
+  // Forme canonique stockée (schéma et hôte en minuscules, comme le front) :
+  // « HTTPS://WA.ME/… » relu est exactement le lien exporté.
+  .transform((value) => new URL(value).href);
+
 const base = {
   id: z.string().regex(/^[\w-]{1,40}$/),
   // Groupe d'appartenance de l'élément (Studio : grouper / dégrouper). Optionnel :
@@ -91,6 +129,8 @@ const base = {
   hidden: z.boolean().optional(),
   shadow: shadowSchema.nullable().optional(),
   blend: z.enum(BLEND_MODES).optional(),
+  animation: animationSchema.optional(),
+  link: linkSchema.optional(),
 };
 
 const textSchema = z.object({
@@ -220,6 +260,8 @@ const imageSchema = z.object({
     .object({ color, size: num(0, 500), opacity: num(0, 1) })
     .nullable()
     .optional(),
+  /** Texte alternatif (accessibilité) : rendu en aria-label dans le SVG exporté. */
+  alt: z.string().max(300).optional(),
 });
 
 const svgSchema = z.object({
@@ -240,7 +282,11 @@ export const elementSchema = z.discriminatedUnion('type', [
 export const pageSchema = z.object({
   id: z.string().regex(/^[\w-]{1,40}$/),
   name: z.string().max(120).optional(),
-  /** Notes du présentateur pour cette page (jamais rendues dans l'export). */
+  /** Page masquée : exclue de tout export serveur, même sélectionnée explicitement. */
+  hidden: z.boolean().optional(),
+  /** Page verrouillée dans l'éditeur (métadonnée, sans effet sur le rendu). */
+  locked: z.boolean().optional(),
+  /** Notes du présentateur pour cette page (exportées seulement sur demande). */
   notes: z.string().max(2000).optional(),
   background: paintSchema,
   elements: z.array(elementSchema).max(MAX_ELEMENTS_PER_PAGE),
@@ -265,3 +311,29 @@ export type ShapeElement = z.infer<typeof shapeSchema>;
 export type ImageElement = z.infer<typeof imageSchema>;
 export type SvgElement = z.infer<typeof svgSchema>;
 export type IconElement = z.infer<typeof iconSchema>;
+
+/**
+ * Pages réellement exportées : sélection demandée (dédupliquée, triée, bornée
+ * au document) ou toutes les pages, dans les deux cas SANS les pages masquées
+ * — même sélectionnées explicitement. Tableau vide si tout est masqué ou hors
+ * bornes : à l'appelant de refuser avec un message clair plutôt que d'exporter
+ * une page que l'utilisateur a cachée.
+ */
+export function exportablePageIndices(doc: DesignDoc, requested?: number[]): number[] {
+  const wanted = requested?.length
+    ? [...new Set(requested)].filter((i) => Number.isInteger(i) && i >= 0 && i < doc.pages.length)
+    : doc.pages.map((_, i) => i);
+  return wanted.filter((i) => !doc.pages[i].hidden).sort((a, b) => a - b);
+}
+
+/** Notes des pages exportées, en texte brut (notes.txt des ZIP) ; '' si aucune. */
+export function designNotesText(doc: DesignDoc, pages: number[]): string {
+  const sections = pages
+    .filter((i) => doc.pages[i]?.notes?.trim())
+    .map((i) => {
+      const page = doc.pages[i];
+      const title = page.name?.trim() ? `Page ${i + 1} — ${page.name.trim()}` : `Page ${i + 1}`;
+      return `${title}\n${'-'.repeat(title.length)}\n${page.notes!.trim()}`;
+    });
+  return sections.length ? `${sections.join('\n\n')}\n` : '';
+}
