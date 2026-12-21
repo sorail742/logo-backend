@@ -106,3 +106,19 @@ describe('énumérations projet et brief', () => {
     expect((await validate(brief)).length).toBeGreaterThan(0);
   });
 });
+
+describe('corbeille des projets', () => {
+  it('accepte un booléen collé sans retomber sur la liste active', async () => {
+    const dto = plainToInstance(ListProjectsDto, { trash: ' TRUE ' });
+    expect(dto.trash).toBe(true);
+    expect(await validate(dto)).toHaveLength(0);
+    const off = plainToInstance(ListProjectsDto, { trash: 'false' });
+    expect(off.trash).toBe(false);
+    expect(await validate(off)).toHaveLength(0);
+  });
+
+  it('refuse un texte illisible plutôt que de le lire comme faux', async () => {
+    const dto = plainToInstance(ListProjectsDto, { trash: 'oui' });
+    expect((await validate(dto)).length).toBeGreaterThan(0);
+  });
+});
