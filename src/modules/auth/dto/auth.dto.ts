@@ -26,7 +26,18 @@ const normalizeLocale = ({ value }: { value: unknown }) => {
   return locale === '' ? undefined : locale;
 };
 
-const TOTP_OR_BACKUP_CODE = /^(\s*\d{3}\s?\d{3}\s*|[0-9a-z]{4}-?[0-9a-z]{4})$/i;
+const TOTP_OR_BACKUP_CODE = /^(\d{6}|[0-9a-z]{4}-?[0-9a-z]{4})$/;
+
+/** Code de connexion collé (« 123 456 », « ABCD EFGH ») : blancs retirés, minuscules ; vide = absent (déclenche MFA_REQUIRED, pas un 400). */
+const normalizeTotpCode = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const code = value.replace(/\s/g, '').toLowerCase();
+  return code === '' ? undefined : code;
+};
+
+/** Jeton collé depuis un e-mail ou un lien, blancs aux bords : trimé, vide refusé par MinLength. */
+const normalizeToken = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class RegisterDto {
   @ApiProperty({ example: 'aissatou@example.org' })
@@ -67,6 +78,7 @@ export class LoginDto {
   @ApiPropertyOptional({
     description: 'Code TOTP à 6 chiffres, ou code de secours xxxx-xxxx, si la double authentification est active',
   })
+  @Transform(normalizeTotpCode)
   @IsOptional()
   @Matches(TOTP_OR_BACKUP_CODE)
   totpCode?: string;
@@ -74,10 +86,13 @@ export class LoginDto {
 
 export class GoogleLoginDto {
   @ApiProperty({ description: 'ID token renvoyé par Google Identity Services' })
+  @Transform(normalizeToken)
   @IsString()
+  @MinLength(1)
   idToken: string;
 
   @ApiPropertyOptional()
+  @Transform(normalizeTotpCode)
   @IsOptional()
   @Matches(TOTP_OR_BACKUP_CODE)
   totpCode?: string;
@@ -85,7 +100,9 @@ export class GoogleLoginDto {
 
 export class TokenDto {
   @ApiProperty()
+  @Transform(normalizeToken)
   @IsString()
+  @MinLength(1)
   token: string;
 }
 
@@ -98,7 +115,9 @@ export class ForgotPasswordDto {
 
 export class ResetPasswordDto {
   @ApiProperty()
+  @Transform(normalizeToken)
   @IsString()
+  @MinLength(1)
   token: string;
 
   @ApiProperty({ minLength: 8 })

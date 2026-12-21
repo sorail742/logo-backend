@@ -14,6 +14,8 @@ export interface DesignPdfOptions {
   pages?: number[];
   /** Traits de coupe dans une marge de 8 mm autour du fond perdu (formats imprimés). */
   cropMarks?: boolean;
+  /** Nom du projet pour le texte dynamique {{projet}}. */
+  projectName?: string;
 }
 
 const PRINT_DPI = 300;
@@ -70,7 +72,7 @@ export function designToPdf(design: DesignDoc, options: DesignPdfOptions): Promi
   const pdf = createPdf({ size: [pageW, pageH], title: options.title });
   indices.forEach((pageIndex, i) => {
     if (i > 0) pdf.doc.addPage({ size: [pageW, pageH], margin: 0 });
-    const svg = renderDesignPage(design, pageIndex, { bleed: bleed / scale });
+    const svg = renderDesignPage(design, pageIndex, { bleed: bleed / scale, projectName: options.projectName });
     const x = slug;
     const y = slug;
     const width = trimW + 2 * bleed;

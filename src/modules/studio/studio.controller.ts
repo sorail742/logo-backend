@@ -23,11 +23,13 @@ import {
   CutoutStudioImageDto,
   ExportStudioDesignDto,
   GenerateStudioImagesDto,
+  StudioWritingDto,
   UpdateStudioDesignDto,
 } from './studio.dto';
 import { StudioCutoutService } from './studio-cutout.service';
 import { StudioImagesService } from './studio-images.service';
 import { StudioService } from './studio.service';
+import { StudioWritingService } from './studio-writing.service';
 
 /** Studio de création : documents de pages et d'éléments, exports d'impression. */
 @ApiTags('studio')
@@ -38,6 +40,7 @@ export class StudioController {
     private readonly studio: StudioService,
     private readonly images: StudioImagesService,
     private readonly cutouts: StudioCutoutService,
+    private readonly writing: StudioWritingService,
     private readonly audit: AuditService,
   ) {}
 
@@ -106,6 +109,17 @@ export class StudioController {
       idempotencyKey,
     );
     await this.audit.log(projectEvent(pid, user.id, 'studio.cutout'));
+    return result;
+  }
+
+  /** « Écriture magique » : réécrire / raccourcir / allonger / titrer (Groq ou repli local étiqueté). */
+  @Post('projects/:pid/studio-writing')
+  @WorkspaceAccess('EDITOR')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async writeText(@Param('pid', ParseUUIDPipe) pid: string, @Body() dto: StudioWritingDto, @CurrentUser() user: AuthUser) {
+    const result = await this.writing.write(dto);
+    await this.audit.log(projectEvent(pid, user.id, 'studio.writing', { action: dto.action, provider: result.provider }));
     return result;
   }
 

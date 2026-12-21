@@ -177,6 +177,46 @@ export function displayText(el: Pick<TextElement, 'text' | 'uppercase'>) {
   return el.uppercase ? el.text.toLocaleUpperCase('fr') : el.text;
 }
 
+/** Valeurs du texte dynamique ({{page}}, {{pages}}, {{date}}, {{projet}}) au rendu. */
+export interface DynamicTextContext {
+  /** Numéro de la page rendue, à partir de 1. */
+  page?: number;
+  /** Nombre total de pages du document. */
+  pages?: number;
+  /** Nom du projet (nom retenu, sinon titre de travail). */
+  projectName?: string;
+  /** Date du rendu (défaut : aujourd'hui). */
+  date?: Date;
+}
+
+const pad2 = (value: number) => String(value).padStart(2, '0');
+
+/** Date au format français jj/mm/aaaa, identique côté front. */
+export function formatDynamicDate(date: Date) {
+  return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()}`;
+}
+
+/**
+ * Substitue les jetons du texte dynamique. Un jeton sans valeur connue
+ * (projet non transmis) est laissé tel quel plutôt qu'effacé en silence.
+ */
+export function substituteDynamicText(text: string, ctx: DynamicTextContext = {}) {
+  if (!text.includes('{{')) return text;
+  const date = formatDynamicDate(ctx.date ?? new Date());
+  return text.replace(/\{\{\s*(page|pages|date|projet|project)\s*\}\}/gi, (token, key: string) => {
+    switch (key.toLowerCase()) {
+      case 'page':
+        return ctx.page === undefined ? token : String(ctx.page);
+      case 'pages':
+        return ctx.pages === undefined ? token : String(ctx.pages);
+      case 'date':
+        return date;
+      default:
+        return ctx.projectName?.trim() ? ctx.projectName.trim() : token;
+    }
+  });
+}
+
 export function lineMetrics(el: Pick<TextElement, 'fontId' | 'fontSize' | 'lineHeight'>) {
   const font = getFont(el.fontId);
   const box = el.fontSize * el.lineHeight;
@@ -219,9 +259,9 @@ export function singleLine(text: string) {
 }
 
 /** Lignes du texte : celles de l'éditeur, sinon un retour à la ligne à la largeur de la boîte. */
-export function textLines(el: TextElement) {
-  if (el.lines?.length) return el.lines;
-  const text = displayText(el);
+export function textLines(el: TextElement, ctx: DynamicTextContext = {}) {
+  if (el.lines?.length) return el.lines.map((line) => substituteDynamicText(line, ctx));
+  const text = substituteDynamicText(displayText(el), ctx);
   if (el.curve) return [singleLine(text)];
   const style = textStyle(el);
   const lines: string[] = [];
@@ -241,7 +281,7 @@ export function textLines(el: TextElement) {
   return lines;
 }
 
-function renderText(el: TextElement, pid: string, defs: string[]) {
+function renderText(el: TextElement, pid: string, defs: string[], ctx: DynamicTextContext = {}) {
   const style = textStyle(el);
   const fill = paintValue(el.fill, `${pid}-f`, defs);
   const stroke =
@@ -259,7 +299,7 @@ function renderText(el: TextElement, pid: string, defs: string[]) {
     // Chaque glyphe est posé sur l'arc, tangent au cercle.
     const { bend, radius, sagitta } = curveGeometry(el);
     // Angle de chaque glyphe depuis le sommet de l'arc, texte centré sur l'arc.
-    const shaped = shapeText(textLines(el).join(' '), style);
+    const shaped = shapeText(textLines(el, ctx).join(' '), style);
     const cx = el.width / 2;
     const glyphs = shaped
       .glyphs()
@@ -285,7 +325,7 @@ function renderText(el: TextElement, pid: string, defs: string[]) {
   }
 
   const { anchor, x } = textAnchor(el);
-  const paths = textLines(el)
+  const paths = textLines(el, ctx)
     .map((line, i) => shapeText(line, style).toPath(x, i * box + baseline, anchor))
     .filter(Boolean)
     .map((d) => `<path d="${d}"/>`)
@@ -420,14 +460,14 @@ export function svgId(id: string) {
   return `s${id.replace(/[^\w-]/g, '')}`;
 }
 
-export function renderElement(el: DesignElement) {
+export function renderElement(el: DesignElement, ctx: DynamicTextContext = {}) {
   if (el.hidden) return '';
   const pid = svgId(el.id);
   const defs: string[] = [];
   let body: string;
   switch (el.type) {
     case 'text':
-      body = renderText(el, pid, defs);
+      body = renderText(el, pid, defs, ctx);
       break;
     case 'shape':
       body = renderShape(el, pid, defs);
@@ -498,11 +538,11 @@ export function pageNeedsRaster(page: DesignPage) {
 export function renderDesignPage(
   doc: DesignDoc,
   pageIndex: number,
-  options: { bleed?: number } = {},
+  options: { bleed?: number; projectName?: string; date?: Date } = {},
 ) {
   const page = doc.pages[pageIndex] ?? doc.pages[0];
   const bleed = options.bleed ?? 0;
   const width = doc.width + bleed * 2;
   const height = doc.height + bleed * 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${n(-bleed)} ${n(-bleed)} ${n(width)} ${n(height)}" width="${n(width)}" height="${n(height)}">${renderBackground(page, doc, bleed)}${page.elements.map(renderElement).join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${n(-bleed)} ${n(-bleed)} ${n(width)} ${n(height)}" width="${n(width)}" height="${n(height)}">${renderBackground(page, doc, bleed)}${page.elements.map((el) => renderElement(el, { page: pageIndex + 1, pages: doc.pages.length, projectName: options.projectName, date: options.date })).join('')}</svg>`;
 }

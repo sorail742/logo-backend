@@ -226,7 +226,7 @@ const svgSchema = z.object({
   ...base,
   type: z.literal('svg'),
   svg: z.string().max(MAX_SVG_BYTES),
-  source: z.enum(['logo', 'stamp', 'graphic']),
+  source: z.enum(['logo', 'stamp', 'graphic', 'drawing']),
 });
 
 export const elementSchema = z.discriminatedUnion('type', [
@@ -240,6 +240,8 @@ export const elementSchema = z.discriminatedUnion('type', [
 export const pageSchema = z.object({
   id: z.string().regex(/^[\w-]{1,40}$/),
   name: z.string().max(120).optional(),
+  /** Notes du présentateur pour cette page (jamais rendues dans l'export). */
+  notes: z.string().max(2000).optional(),
   background: paintSchema,
   elements: z.array(elementSchema).max(MAX_ELEMENTS_PER_PAGE),
 });

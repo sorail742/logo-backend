@@ -1,7 +1,16 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { UpdateMeDto } from '../../users/users.controller';
-import { ForgotPasswordDto, LoginDto, OtpVerifyDto, RegisterDto, TotpCodeDto } from './auth.dto';
+import {
+  ForgotPasswordDto,
+  GoogleLoginDto,
+  LoginDto,
+  OtpVerifyDto,
+  RegisterDto,
+  ResetPasswordDto,
+  TokenDto,
+  TotpCodeDto,
+} from './auth.dto';
 
 describe('nom complet', () => {
   it('réduit les blancs du nom avant stockage, à l’inscription comme au profil', async () => {
@@ -63,6 +72,30 @@ describe('codes d’authentification', () => {
     expect(otp.phone).toBe('+224624284874');
     expect(otp.code).toBe('123456');
     expect(await validate(otp)).toHaveLength(0);
+  });
+
+  it('normalise le code de connexion collé, vide = absent, et trime les jetons', async () => {
+    const login = plainToInstance(LoginDto, { email: 'sory@example.org', password: 'x', totpCode: ' 123 456 ' });
+    expect(login.totpCode).toBe('123456');
+    expect(await validate(login)).toHaveLength(0);
+    const backup = plainToInstance(GoogleLoginDto, { idToken: '  jeton.google\n', totpCode: 'ABCD EFGH' });
+    expect(backup.idToken).toBe('jeton.google');
+    expect(backup.totpCode).toBe('abcdefgh');
+    expect(await validate(backup)).toHaveLength(0);
+    const empty = plainToInstance(LoginDto, { email: 'sory@example.org', password: 'x', totpCode: '  ' });
+    expect(empty.totpCode).toBeUndefined();
+    expect(await validate(empty)).toHaveLength(0);
+    expect(plainToInstance(TokenDto, { token: '\n jeton.verif ' }).token).toBe('jeton.verif');
+    const reset = plainToInstance(ResetPasswordDto, { token: ' jeton.reset\t', password: 'motdepasse1' });
+    expect(reset.token).toBe('jeton.reset');
+    expect(await validate(reset)).toHaveLength(0);
+  });
+
+  it('refuse un code de connexion illisible et un jeton vide après normalisation', async () => {
+    const bad = plainToInstance(LoginDto, { email: 'sory@example.org', password: 'x', totpCode: '12 34' });
+    expect((await validate(bad)).length).toBeGreaterThan(0);
+    expect((await validate(plainToInstance(TokenDto, { token: '   ' }))).length).toBeGreaterThan(0);
+    expect((await validate(plainToInstance(GoogleLoginDto, { idToken: ' ' }))).length).toBeGreaterThan(0);
   });
 
   it('refuse toujours un code ou un téléphone invalides après normalisation', async () => {

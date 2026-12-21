@@ -47,6 +47,7 @@ export const PROJECT_ACTIONS = {
   'studio.export': (after) => `a exporté une création du Studio (${text(after.format).toUpperCase()})`,
   'studio.images': () => 'a généré des images dans le Studio',
   'studio.cutout': () => 'a détouré une photo dans le Studio (IA)',
+  'studio.writing': () => 'a utilisé l’écriture magique dans le Studio',
   'site.create': () => 'a créé le site web',
   'site.publish': (after) => `a publié le site web (/site/${text(after.slug)})`,
   'site.unpublish': () => 'a dépublié le site web',
