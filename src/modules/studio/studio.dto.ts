@@ -163,3 +163,22 @@ export class CutoutStudioImageDto {
   @Matches(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/)
   image!: string;
 }
+
+/** « Écriture magique » : réécrire, raccourcir, allonger ou titrer un texte du Studio. */
+export class StudioWritingDto {
+  // Blancs de bord retirés, retours à la ligne conservés (texte de la création).
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  text!: string;
+
+  @Transform(normalizeEnum)
+  @IsIn(['rewrite', 'shorten', 'lengthen', 'title'])
+  action!: 'rewrite' | 'shorten' | 'lengthen' | 'title';
+
+  @Transform(normalizeOptionalEnum)
+  @IsOptional()
+  @IsIn(['fr', 'en'])
+  language?: 'fr' | 'en';
+}

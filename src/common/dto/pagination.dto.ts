@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import { IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 
 /** Pagination par curseur : ?cursor=<id>&limit=20 (100 max, §13.1). */
@@ -24,7 +24,6 @@ export class CursorPaginationDto {
   cursor?: string;
 
   @ApiPropertyOptional({ default: 20, maximum: 100 })
-  @Type(() => Number)
   @Transform(normalizeLimit)
   @IsOptional()
   @IsInt()

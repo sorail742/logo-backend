@@ -36,7 +36,10 @@ export class StudioExportService {
     const input = job.input as unknown as StudioExportInput;
     const design = await this.prisma.studioDesign.findUniqueOrThrow({
       where: { id: input.designId },
+      include: { project: { select: { title: true, chosenName: { select: { value: true } } } } },
     });
+    // Texte dynamique {{projet}} : nom retenu, sinon titre de travail du projet.
+    const projectName = design.project.chosenName?.value ?? design.project.title;
     const doc = designDocSchema.parse(design.doc);
     const pages = input.pages.length ? input.pages : doc.pages.map((_, i) => i);
     const slug = slugify(design.name) || 'creation';
@@ -45,18 +48,18 @@ export class StudioExportService {
     let fileName: string;
     let mimeType: string;
     if (input.format === 'pdf') {
-      data = await designToPdf(doc, { title: design.name, pages, cropMarks: input.cropMarks });
+      data = await designToPdf(doc, { title: design.name, pages, cropMarks: input.cropMarks, projectName });
       fileName = `${slug}.pdf`;
       mimeType = 'application/pdf';
     } else if (pages.length === 1) {
-      data = Buffer.from(renderDesignPage(doc, pages[0]));
+      data = Buffer.from(renderDesignPage(doc, pages[0], { projectName }));
       fileName = `${slug}.svg`;
       mimeType = 'image/svg+xml';
     } else {
       data = createZip(
         pages.map((index) => ({
           path: `${slug}/${slug}-page-${index + 1}.svg`,
-          data: renderDesignPage(doc, index),
+          data: renderDesignPage(doc, index, { projectName }),
         })),
       );
       fileName = `${slug}-svg.zip`;
