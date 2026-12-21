@@ -4,6 +4,7 @@ import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -130,8 +131,18 @@ export class ListProjectsDto extends CursorPaginationDto {
   q?: string;
 
   @ApiPropertyOptional({ description: 'Afficher la corbeille' })
+  // « TRUE » collé ne doit pas retomber silencieusement sur la liste
+  // active ; autre texte refusé plutôt qu'interprété comme faux.
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value !== 'string') return value;
+    const normalized = value.trim().toLowerCase();
+    if (normalized === '') return undefined;
+    if (normalized === 'true') return true;
+    if (normalized === 'false') return false;
+    return value;
+  })
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
   trash?: boolean;
 }
 
