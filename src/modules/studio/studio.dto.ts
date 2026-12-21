@@ -21,6 +21,16 @@ import {
 /** Aperçu PNG ou JPEG produit par l'éditeur (400 px de côté environ). */
 const THUMBNAIL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 
+/** Énumération collée (« FLYER », « Portrait ») : forme canonique minuscule. */
+const normalizeEnum = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+/** Idem, mais espaces seuls = champ absent (format optionnel du main IA). */
+const normalizeOptionalEnum = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase();
+  return normalized === '' ? undefined : normalized;
+};
+
 export class CreateStudioDesignDto {
   // Nom relu = nom stocké : blancs réduits, espaces seuls refusés
   // (MinLength ne voyait que la longueur brute).
@@ -32,6 +42,7 @@ export class CreateStudioDesignDto {
   @MaxLength(120)
   name!: string;
 
+  @Transform(normalizeEnum)
   @Matches(/^[a-z0-9-]{1,40}$/)
   format!: string;
 
@@ -66,6 +77,7 @@ export class UpdateStudioDesignDto {
 }
 
 export class ExportStudioDesignDto {
+  @Transform(normalizeEnum)
   @IsIn(['pdf', 'svg'])
   format!: 'pdf' | 'svg';
 
@@ -97,13 +109,16 @@ export class GenerateStudioImagesDto {
   @MaxLength(300)
   prompt!: string;
 
+  @Transform(normalizeEnum)
   @IsIn(['auto', ...IMAGE_STYLES])
   style!: 'auto' | (typeof IMAGE_STYLES)[number];
 
+  @Transform(normalizeEnum)
   @IsIn(IMAGE_ASPECTS)
   aspect!: (typeof IMAGE_ASPECTS)[number];
 
   @ApiPropertyOptional({ description: 'Format du design (main IA) ; le brief s y adapte' })
+  @Transform(normalizeOptionalEnum)
   @IsOptional()
   @IsIn(IMAGE_FORMATS)
   format?: (typeof IMAGE_FORMATS)[number];

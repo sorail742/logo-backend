@@ -39,6 +39,31 @@ const normalizeTags = ({ value }: { value: unknown }) => {
     });
 };
 
+/** Énumération collée (« association », « descriptive ») : forme canonique. */
+const normalizeEnum = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toUpperCase() : value;
+
+/** Styles collés : forme canonique, entrées vides et doublons retirés. */
+const normalizeStyles = ({ value }: { value: unknown }) => {
+  if (!Array.isArray(value)) return value;
+  const seen = new Set<string>();
+  return value
+    .map((item) => (typeof item === 'string' ? item.trim().toUpperCase() : item))
+    .filter((item) => {
+      if (typeof item !== 'string' || item === '') return typeof item !== 'string';
+      if (seen.has(item)) return false;
+      seen.add(item);
+      return true;
+    });
+};
+
+/** Langue collée (« FR », « fr-FR ») : sous-tag primaire, espaces seuls = absente. */
+const normalizeLanguage = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase().split(/[-_]/)[0];
+  return normalized === '' ? undefined : normalized;
+};
+
 export class GenerateNamesDto {
   @ApiPropertyOptional({ example: 'plus court', description: 'Retour pour relancer (NOM-13)' })
   // Retour de relance relu = retour envoyé au fournisseur : blancs
@@ -106,6 +131,7 @@ export class ChooseNameDto {
 /** Essai sans compte : brief minimal (§13.4). */
 export class PublicNameTryDto {
   @ApiProperty({ enum: EntityType })
+  @Transform(normalizeEnum)
   @IsEnum(EntityType)
   entityType: EntityType;
 
@@ -141,12 +167,14 @@ export class PublicNameTryDto {
   keywords?: string[];
 
   @ApiPropertyOptional({ enum: NameStyle, isArray: true })
+  @Transform(normalizeStyles)
   @IsOptional()
   @IsArray()
   @IsEnum(NameStyle, { each: true })
   nameStyles?: NameStyle[];
 
   @ApiPropertyOptional({ enum: ['fr', 'en'] })
+  @Transform(normalizeLanguage)
   @IsOptional()
   @IsIn(['fr', 'en'])
   language?: string;

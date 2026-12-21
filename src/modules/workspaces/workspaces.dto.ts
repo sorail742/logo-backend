@@ -44,6 +44,9 @@ export class DeleteWorkspaceDto {
   confirm: string;
 }
 
+const normalizeRole = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toUpperCase() : value;
+
 const INVITABLE_ROLES = [WorkspaceRole.EDITOR, WorkspaceRole.VIEWER] as const;
 
 export class CreateInvitationDto {
@@ -61,12 +64,14 @@ export class CreateInvitationDto {
   asLink?: boolean;
 
   @ApiProperty({ enum: INVITABLE_ROLES })
+  @Transform(normalizeRole)
   @IsIn(INVITABLE_ROLES)
   role: WorkspaceRole;
 }
 
 export class UpdateMemberDto {
   @ApiProperty({ enum: WorkspaceRole })
+  @Transform(normalizeRole)
   @IsIn(Object.values(WorkspaceRole))
   role: WorkspaceRole;
 }

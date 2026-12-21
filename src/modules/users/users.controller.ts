@@ -20,6 +20,25 @@ const normalizeCountry = ({ value }: { value: unknown }) => {
   const country = value.trim().toUpperCase();
   return country === '' ? undefined : country;
 };
+/**
+ * URL d'avatar collée : blancs des bords retirés, espaces seuls = champ absent
+ * (avatar conservé, comme locale/pays), schéma et hôte en forme canonique
+ * (« HTTPS://CDN.Exemple.GN/Photo.PNG » → « https://cdn.exemple.gn/Photo.PNG »,
+ * casse du chemin conservée). Illisible ou non-https : renvoyée trimée,
+ * @IsUrl la refuse — jamais de passage silencieux en https.
+ */
+const normalizeAvatarUrl = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  if (trimmed === '') return undefined;
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === 'https:' ? url.href : trimmed;
+  } catch {
+    return trimmed;
+  }
+};
+
 import type { AuthUser } from '../../common/auth-user';
 import { CurrentUser } from '../../common/decorators';
 import { UsersService } from './users.service';
@@ -33,6 +52,7 @@ export class UpdateMeDto {
   fullName?: string;
 
   @ApiPropertyOptional()
+  @Transform(normalizeAvatarUrl)
   @IsOptional()
   @IsUrl({ protocols: ['https'], require_protocol: true })
   avatarUrl?: string;

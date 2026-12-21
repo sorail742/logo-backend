@@ -3,8 +3,23 @@ import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 import { SLOGAN_KINDS, SLOGAN_TONES } from '../../shared/ai-schemas';
 
+/** Énumération collée (« inspiring », « Devise ») : forme canonique, espaces seuls = défaut. */
+const normalizeEnum = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toUpperCase();
+  return normalized === '' ? undefined : normalized;
+};
+
+/** Langue collée (« FR », « fr-FR », « en_US ») : sous-tag primaire, espaces seuls = défaut. */
+const normalizeLanguage = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase().split(/[-_]/)[0];
+  return normalized === '' ? undefined : normalized;
+};
+
 export class GenerateSlogansDto {
   @ApiPropertyOptional({ enum: SLOGAN_TONES, default: 'INSPIRING' })
+  @Transform(normalizeEnum)
   @IsOptional()
   @IsIn(SLOGAN_TONES)
   tone?: (typeof SLOGAN_TONES)[number];
@@ -14,6 +29,7 @@ export class GenerateSlogansDto {
     default: 'SLOGAN',
     description: 'DEVISE et MISSION : SIG-03',
   })
+  @Transform(normalizeEnum)
   @IsOptional()
   @IsIn(SLOGAN_KINDS)
   kind?: (typeof SLOGAN_KINDS)[number];
@@ -27,6 +43,7 @@ export class GenerateSlogansDto {
   maxWords?: number;
 
   @ApiPropertyOptional({ enum: ['fr', 'en'], default: 'fr' })
+  @Transform(normalizeLanguage)
   @IsOptional()
   @IsIn(['fr', 'en'])
   language?: 'fr' | 'en';

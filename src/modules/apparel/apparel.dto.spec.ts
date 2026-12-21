@@ -5,6 +5,7 @@ import {
   AdminTemplateDto,
   ApproveProofDto,
   CreateApparelDesignDto,
+  DesignElementDto,
   PrintShopDto,
   RosterImportDto,
   SaveRosterDto,
@@ -196,5 +197,79 @@ describe('couleur du vêtement', () => {
     const updated = plainToInstance(UpdateApparelDesignDto, { garmentColor: '#F2B705' });
     expect(updated.garmentColor).toBe('#f2b705');
     expect(await validate(updated)).toHaveLength(0);
+  });
+});
+
+describe('énumérations textile', () => {
+  it('normalise technique, type d’élément, atelier et administration collés', async () => {
+    const created = plainToInstance(CreateApparelDesignDto, {
+      ...base,
+      name: 'Maillot domicile',
+      technique: ' dtf ',
+    });
+    expect(created.technique).toBe('DTF');
+    expect(await validate(created)).toHaveLength(0);
+
+    const updated = plainToInstance(UpdateApparelDesignDto, { technique: 'sublimation' });
+    expect(updated.technique).toBe('SUBLIMATION');
+    expect(await validate(updated)).toHaveLength(0);
+
+    const element = plainToInstance(DesignElementDto, {
+      zoneKey: ' Front_Center ',
+      kind: ' logo ',
+      content: {},
+      widthMm: 100,
+      heightMm: 100,
+      offsetXMm: 0,
+      offsetYMm: 0,
+    });
+    expect(element.zoneKey).toBe('front_center');
+    expect(element.kind).toBe('LOGO');
+    expect(await validate(element)).toHaveLength(0);
+
+    const shop = plainToInstance(PrintShopDto, {
+      name: 'Atelier Conakry',
+      techniques: [' dtf ', 'DTF', 'flock', ' '],
+      maxPrintWMm: 400,
+      maxPrintHMm: 500,
+    });
+    expect(shop.techniques).toEqual(['DTF', 'FLOCK']);
+    expect(await validate(shop)).toHaveLength(0);
+
+    const tpl = plainToInstance(AdminTemplateDto, {
+      category: ' football_jersey ',
+      name: 'Maillot',
+      views: { FRONT: 'templates/jersey/front.svg' },
+      sizes: [{ label: 'M', chestWidthMm: 500, bodyLengthMm: 700, sortOrder: 1 }],
+      zones: [
+        {
+          key: 'front_center',
+          view: 'front',
+          label: 'Poitrine',
+          offsetXMm: 0,
+          offsetYMm: 100,
+          maxWidthMm: 300,
+          maxHeightMm: 300,
+          scaling: 'proportional',
+        },
+      ],
+    });
+    expect(tpl.category).toBe('FOOTBALL_JERSEY');
+    expect(tpl.zones[0].view).toBe('FRONT');
+    expect(tpl.zones[0].scaling).toBe('PROPORTIONAL');
+    expect(await validate(tpl)).toHaveLength(0);
+  });
+
+  it('technique d’espaces = absente en mise à jour, inconnue toujours refusée', async () => {
+    const updated = plainToInstance(UpdateApparelDesignDto, { technique: '   ' });
+    expect(updated.technique).toBeUndefined();
+    expect(await validate(updated)).toHaveLength(0);
+
+    const created = plainToInstance(CreateApparelDesignDto, {
+      ...base,
+      name: 'Maillot domicile',
+      technique: 'peinture',
+    });
+    expect(await validate(created)).not.toHaveLength(0);
   });
 });

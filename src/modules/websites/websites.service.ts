@@ -355,7 +355,7 @@ export class WebsitesService {
       data: {
         websiteId: site.id,
         name,
-        email: dto.email?.trim() || null,
+        email: dto.email?.trim().toLowerCase() || null,
         phone: dto.phone?.trim() || null,
         message,
       },

@@ -5,7 +5,9 @@ import {
   AdjustCreditsDto,
   AuditQueryDto,
   BlockedTermDto,
+  AdminUpdateUserDto,
   CreditRequestDecisionDto,
+  ListCreditRequestsDto,
   ReviewSignatureDto,
 } from './admin.dto';
 
@@ -90,5 +92,50 @@ describe('recherche et filtres d’administration', () => {
     expect(audit.entityType).toBeUndefined();
     expect(audit.entityId).toBeUndefined();
     expect(await validate(audit)).toHaveLength(0);
+  });
+});
+
+describe('énumérations d’administration collées', () => {
+  it('normalise rôle, statut, portée et décision en majuscules', async () => {
+    const users = plainToInstance(AdminListUsersDto, { role: ' admin ', suspended: ' TRUE ' });
+    expect(users.role).toBe('ADMIN');
+    expect(users.suspended).toBe(true);
+    expect(await validate(users)).toHaveLength(0);
+
+    const update = plainToInstance(AdminUpdateUserDto, { role: 'super_admin' });
+    expect(update.role).toBe('SUPER_ADMIN');
+    expect(await validate(update)).toHaveLength(0);
+
+    const requests = plainToInstance(ListCreditRequestsDto, { status: 'Pending' });
+    expect(requests.status).toBe('PENDING');
+    expect(await validate(requests)).toHaveLength(0);
+
+    const term = plainToInstance(BlockedTermDto, { term: 'officiel', language: 'fr', scope: ' stamp ' });
+    expect(term.scope).toBe('STAMP');
+    expect(await validate(term)).toHaveLength(0);
+
+    const review = plainToInstance(ReviewSignatureDto, { decision: 'approve' });
+    expect(review.decision).toBe('APPROVE');
+    expect(await validate(review)).toHaveLength(0);
+  });
+
+  it('espaces seuls = absent ; valeurs inconnues et booléen illisible refusés', async () => {
+    const users = plainToInstance(AdminListUsersDto, { role: '   ', suspended: ' ' });
+    expect(users.role).toBeUndefined();
+    expect(users.suspended).toBeUndefined();
+    expect(await validate(users)).toHaveLength(0);
+
+    const requests = plainToInstance(ListCreditRequestsDto, { status: ' ' });
+    expect(requests.status).toBeUndefined();
+    expect(await validate(requests)).toHaveLength(0);
+
+    const badRole = plainToInstance(AdminUpdateUserDto, { role: 'owner' });
+    expect(await validate(badRole)).not.toHaveLength(0);
+
+    const badBool = plainToInstance(AdminListUsersDto, { suspended: 'oui' });
+    expect(await validate(badBool)).not.toHaveLength(0);
+
+    const badDecision = plainToInstance(ReviewSignatureDto, { decision: 'maybe' });
+    expect(await validate(badDecision)).not.toHaveLength(0);
   });
 });

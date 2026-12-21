@@ -27,8 +27,47 @@ const normalizeOptionalText = ({ value }: { value: unknown }) => {
   return normalized === '' ? undefined : normalized;
 };
 
+/** Énumération collée (« association », « draft ») : forme canonique. */
+const normalizeEnum = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toUpperCase() : value;
+
+/** Énumération optionnelle : espaces seuls = champ absent / aucun filtre. */
+const normalizeOptionalEnum = ({ value }: { value: unknown }) => {
+  const normalized = normalizeEnum({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
+/** Langues collées (« FR », « fr-FR ») : sous-tag primaire, vides et doublons retirés. */
+const normalizeLanguages = ({ value }: { value: unknown }) => {
+  if (!Array.isArray(value)) return value;
+  const seen = new Set<string>();
+  return value
+    .map((item) => (typeof item === 'string' ? item.trim().toLowerCase().split(/[-_]/)[0] : item))
+    .filter((item) => {
+      if (typeof item !== 'string' || item === '') return typeof item !== 'string';
+      if (seen.has(item)) return false;
+      seen.add(item);
+      return true;
+    });
+};
+
+/** Styles collés : forme canonique, entrées vides et doublons retirés. */
+const normalizeStyles = ({ value }: { value: unknown }) => {
+  if (!Array.isArray(value)) return value;
+  const seen = new Set<string>();
+  return value
+    .map((item) => (typeof item === 'string' ? item.trim().toUpperCase() : item))
+    .filter((item) => {
+      if (typeof item !== 'string' || item === '') return typeof item !== 'string';
+      if (seen.has(item)) return false;
+      seen.add(item);
+      return true;
+    });
+};
+
 export class CreateProjectDto {
   @ApiProperty({ enum: EntityType })
+  @Transform(normalizeEnum)
   @IsEnum(EntityType)
   entityType: EntityType;
 
@@ -55,11 +94,13 @@ export class UpdateProjectDto {
   title?: string;
 
   @ApiPropertyOptional({ enum: EntityType })
+  @Transform(normalizeOptionalEnum)
   @IsOptional()
   @IsEnum(EntityType)
   entityType?: EntityType;
 
   @ApiPropertyOptional({ enum: ProjectStatus })
+  @Transform(normalizeOptionalEnum)
   @IsOptional()
   @IsEnum(ProjectStatus)
   status?: ProjectStatus;
@@ -67,11 +108,13 @@ export class UpdateProjectDto {
 
 export class ListProjectsDto extends CursorPaginationDto {
   @ApiPropertyOptional({ enum: EntityType })
+  @Transform(normalizeOptionalEnum)
   @IsOptional()
   @IsEnum(EntityType)
   type?: EntityType;
 
   @ApiPropertyOptional({ enum: ProjectStatus })
+  @Transform(normalizeOptionalEnum)
   @IsOptional()
   @IsEnum(ProjectStatus)
   status?: ProjectStatus;
@@ -139,11 +182,13 @@ export class BriefDto {
   audience?: string;
 
   @ApiProperty({ type: [String], example: ['fr'] })
+  @Transform(normalizeLanguages)
   @IsArray()
   @IsIn(['fr', 'en'], { each: true })
   languages: string[];
 
   @ApiProperty({ enum: NameStyle, isArray: true })
+  @Transform(normalizeStyles)
   @IsArray()
   @IsEnum(NameStyle, { each: true })
   nameStyles: NameStyle[];

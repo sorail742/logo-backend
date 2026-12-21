@@ -18,6 +18,16 @@ import {
 const trimBody = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
+/** Type collé en minuscules (« logo ») : forme canonique majuscule. */
+const normalizeTarget = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toUpperCase() : value;
+
+/** Filtre facultatif : espaces seuls = aucun filtre. */
+const normalizeOptionalTarget = ({ value }: { value: unknown }) => {
+  const normalized = normalizeTarget({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
 /**
  * Éléments commentables (COL-02) ; PROJECT et KIT pour les échanges généraux, DESIGN pour une
  * création du Studio (commentaire épinglé sur la page).
@@ -51,6 +61,7 @@ export class CommentAnchorDto {
 }
 
 export class CreateCommentDto {
+  @Transform(normalizeTarget)
   @IsIn(COMMENT_TARGETS)
   targetType!: CommentTarget;
 
@@ -83,6 +94,7 @@ export class UpdateCommentDto {
 export class ListCommentsDto {
   @ApiPropertyOptional({ enum: COMMENT_TARGETS })
   @IsOptional()
+  @Transform(normalizeOptionalTarget)
   @IsIn(COMMENT_TARGETS)
   targetType?: CommentTarget;
 

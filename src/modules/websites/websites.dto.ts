@@ -84,8 +84,12 @@ export class SiteMessageDto {
   @MaxLength(120)
   name!: string;
 
+  // E-mail canonique comme l'authentification et les invitations :
+  // trim + minuscules, espaces seuls = absent (ValidateIf ci-dessous).
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
   @ValidateIf((_o, value) => value !== '')
   @IsEmail()
   @MaxLength(200)

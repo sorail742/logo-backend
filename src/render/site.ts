@@ -511,7 +511,7 @@ function contactForm(ctx: Ctx) {
   const action = ctx.input.urls.form;
   const status = action ? '' : esc(f.preview);
   const disabled = action ? '' : ' disabled';
-  return `<form class="form" id="contact-form" data-action="${esc(action ?? '')}" novalidate><div class="row"><label>${f.name}<input name="name" required maxlength="120" autocomplete="name"></label><label>${f.phone}<input name="phone" maxlength="40" autocomplete="tel" inputmode="tel"></label></div><label>${f.email}<input name="email" type="email" maxlength="200" autocomplete="email"></label><label>${f.message}<textarea name="message" required maxlength="4000"></textarea></label><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn" type="submit"${disabled}>${f.send}</button><p class="form-status" role="status" aria-live="polite">${status}</p><noscript><p>${f.noscript}</p></noscript></form>`;
+  return `<form class="form" id="contact-form" data-action="${esc(action ?? '')}" novalidate><div class="row"><label>${f.name}<input name="name" required maxlength="120" autocomplete="name"></label><label>${f.phone}<input name="phone" maxlength="40" autocomplete="tel" inputmode="tel"></label></div><label>${f.email}<input name="email" type="email" maxlength="200" autocomplete="email" autocapitalize="none" spellcheck="false"></label><label>${f.message}<textarea name="message" required maxlength="4000"></textarea></label><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn" type="submit"${disabled}>${f.send}</button><p class="form-status" role="status" aria-live="polite">${status}</p><noscript><p>${f.noscript}</p></noscript></form>`;
 }
 
 function contactSection(s: Section<'contact'>, ctx: Ctx, alt: boolean) {
@@ -557,7 +557,7 @@ function hasContent(section: SiteSection) {
 // ─── Page ───
 
 const FORM_SCRIPT = (sent: string, error: string, sending: string) =>
-  `(function(){var f=document.getElementById('contact-form');if(!f||!f.dataset.action)return;var s=f.querySelector('.form-status'),b=f.querySelector('button');f.addEventListener('submit',function(e){e.preventDefault();if(!f.reportValidity())return;var d=new URLSearchParams(new FormData(f));b.disabled=true;s.textContent=${JSON.stringify(sending)};fetch(f.dataset.action,{method:'POST',body:d}).then(function(r){if(!r.ok)throw r;f.reset();s.textContent=${JSON.stringify(sent)}}).catch(function(){s.textContent=${JSON.stringify(error)}}).finally(function(){b.disabled=false})})})();`;
+  `(function(){var f=document.getElementById('contact-form');if(!f||!f.dataset.action)return;var s=f.querySelector('.form-status'),b=f.querySelector('button');f.addEventListener('submit',function(e){e.preventDefault();if(!f.reportValidity())return;var d=new URLSearchParams(new FormData(f));d.set('email',(d.get('email')||'').trim().toLowerCase());b.disabled=true;s.textContent=${JSON.stringify(sending)};fetch(f.dataset.action,{method:'POST',body:d}).then(function(r){if(!r.ok)throw r;f.reset();s.textContent=${JSON.stringify(sent)}}).catch(function(){s.textContent=${JSON.stringify(error)}}).finally(function(){b.disabled=false})})})();`;
 
 function structuredData(input: SiteRenderInput) {
   const { content, name, urls } = input;

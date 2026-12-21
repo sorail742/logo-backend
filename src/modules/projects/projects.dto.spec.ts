@@ -79,3 +79,30 @@ describe('recherche de projets', () => {
     expect(await validate(dto)).toHaveLength(0);
   });
 });
+
+describe('énumérations projet et brief', () => {
+  it('canonicalise type, statut, langues et styles collés', async () => {
+    const created = plainToInstance(CreateProjectDto, { entityType: ' association ', title: 'Projet' });
+    expect(created.entityType).toBe('ASSOCIATION');
+    expect(await validate(created)).toHaveLength(0);
+    const patch = plainToInstance(UpdateProjectDto, { entityType: 'company', status: ' in_progress ' });
+    expect(patch.entityType).toBe('COMPANY');
+    expect(patch.status).toBe('IN_PROGRESS');
+    expect(await validate(patch)).toHaveLength(0);
+    const list = plainToInstance(ListProjectsDto, { type: 'event', status: '  ' });
+    expect(list.type).toBe('EVENT');
+    expect(list.status).toBeUndefined();
+    expect(await validate(list)).toHaveLength(0);
+    const brief = plainToInstance(BriefDto, { ...base, languages: ['FR', 'fr-FR', ' EN_us ', ''], nameStyles: [' descriptive ', 'DESCRIPTIVE', ''] });
+    expect(brief.languages).toEqual(['fr', 'en']);
+    expect(brief.nameStyles).toEqual(['DESCRIPTIVE']);
+    expect(await validate(brief)).toHaveLength(0);
+  });
+
+  it('refuse toujours les valeurs inconnues', async () => {
+    const created = plainToInstance(CreateProjectDto, { entityType: 'inconnu', title: 'Projet' });
+    expect((await validate(created)).length).toBeGreaterThan(0);
+    const brief = plainToInstance(BriefDto, { ...base, languages: ['de'], nameStyles: ['inconnu'] });
+    expect((await validate(brief)).length).toBeGreaterThan(0);
+  });
+});

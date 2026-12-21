@@ -58,3 +58,24 @@ describe('essai public de noms', () => {
     expect((await validate(dto)).length).toBeGreaterThan(0);
   });
 });
+
+describe('essai public : énumérations collées', () => {
+  it('normalise type d’entité, styles et langue avant validation', async () => {
+    const dto = plainToInstance(PublicNameTryDto, {
+      entityType: ' association ',
+      sector: 'Éducation',
+      nameStyles: [' descriptive ', 'DESCRIPTIVE', 'invented', ' '],
+      language: 'EN_us',
+    });
+    expect(dto.entityType).toBe('ASSOCIATION');
+    expect(dto.nameStyles).toEqual(['DESCRIPTIVE', 'INVENTED']);
+    expect(dto.language).toBe('en');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('un type inconnu ou fait d’espaces reste refusé, langue vide = absente', async () => {
+    const bad = plainToInstance(PublicNameTryDto, { entityType: '  ', sector: 'Éducation', language: ' ' });
+    expect(bad.language).toBeUndefined();
+    expect((await validate(bad)).length).toBeGreaterThan(0);
+  });
+});
