@@ -45,7 +45,13 @@ export class BillingController {
       this.plansCache = { at: now, etag, body };
     }
     res?.setHeader('ETag', this.plansCache.etag);
-    if (ifNoneMatch === this.plansCache.etag) {
+    // Comparaison faible RFC 9110 : liste, étoile et préfixe W/ acceptés,
+    // comme les CDN et navigateurs renvoient réellement l'en-tête.
+    const matches = (ifNoneMatch ?? '')
+      .split(',')
+      .map((tag) => tag.trim().replace(/^W\//, ''))
+      .some((tag) => tag === '*' || tag === this.plansCache!.etag.replace(/^W\//, ''));
+    if (matches) {
       // Rien n'a changé : 304 sans corps, le navigateur garde sa copie.
       res?.status(304);
       return undefined;
