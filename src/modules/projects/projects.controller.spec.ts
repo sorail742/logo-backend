@@ -36,3 +36,30 @@ describe('ProjectsController création', () => {
     },
   );
 });
+
+/**
+ * Enregistrer le brief renvoie le projet complet (données privées de la
+ * marque) : jamais en cache partagé, et borne anti-rafale contre les
+ * enregistrements en boucle.
+ */
+describe('ProjectsController brief', () => {
+  it('sert une réponse privée jamais mise en cache', () => {
+    const headers = Reflect.getMetadata(
+      '__headers__',
+      ProjectsController.prototype.brief,
+    ) as { name: string; value: string }[] | undefined;
+    expect(headers).toContainEqual({
+      name: 'Cache-Control',
+      value: 'private, no-store',
+    });
+  });
+
+  it('reste borné contre les rafales d’enregistrement', () => {
+    expect(
+      Reflect.getMetadata('THROTTLER:LIMITdefault', ProjectsController.prototype.brief),
+    ).toBe(30);
+    expect(
+      Reflect.getMetadata('THROTTLER:TTLdefault', ProjectsController.prototype.brief),
+    ).toBe(60_000);
+  });
+});

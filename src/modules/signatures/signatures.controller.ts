@@ -46,6 +46,8 @@ export class SignaturesController {
   }
 
   @Post('projects/:pid/signatures')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   async create(
     @Param('pid', ParseUUIDPipe) pid: string,
@@ -62,6 +64,8 @@ export class SignaturesController {
   }
 
   @Post('projects/:pid/signatures/batch')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiHeader({ name: 'Idempotency-Key', required: false, description: 'Générée si absente' })
@@ -90,6 +94,8 @@ export class SignaturesController {
   }
 
   @Patch('signatures/:sid')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   async update(
     @Param('sid', ParseUUIDPipe) sid: string,

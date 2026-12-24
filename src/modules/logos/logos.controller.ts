@@ -42,6 +42,7 @@ export class LogosController {
 
   @Post('projects/:pid/logos/generate')
   @Throttle({ default: { limit: 10, ttl: 60_000 } }) // génération IA : protège le quota du fournisseur
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiHeader({ name: 'Idempotency-Key', required: true })
@@ -62,6 +63,8 @@ export class LogosController {
   }
 
   @Post('projects/:pid/logos/import')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // fichiers SVG/PNG : borne les imports en boucle
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   async importLogo(
     @Param('pid', ParseUUIDPipe) pid: string,
@@ -88,6 +91,8 @@ export class LogosController {
   }
 
   @Patch('logos/:lid')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   update(@Param('lid', ParseUUIDPipe) lid: string, @Body() dto: UpdateLogoDto) {
     return this.logos.update(lid, dto);
@@ -101,6 +106,8 @@ export class LogosController {
   }
 
   @Post('logos/:lid/versions')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   async saveVersion(
     @Param('lid', ParseUUIDPipe) lid: string,
@@ -116,6 +123,8 @@ export class LogosController {
   }
 
   @Post('logos/:lid/variants')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } }) // rendus serveur : bornés
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.OK)
   variants(@Param('lid', ParseUUIDPipe) lid: string, @Body() dto: LogoVariantsDto) {
@@ -123,6 +132,7 @@ export class LogosController {
   }
 
   @Post('logos/:lid/export')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR', { download: true })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiHeader({ name: 'Idempotency-Key', required: false, description: 'Générée si absente' })

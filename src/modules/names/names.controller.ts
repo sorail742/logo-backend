@@ -69,12 +69,18 @@ export class NamesController {
   }
 
   @Patch('names/:nid')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   update(@Param('nid', ParseUUIDPipe) nid: string, @Body() dto: UpdateNameDto, @CurrentUser() user: AuthUser) {
     return this.names.update(nid, user.id, dto);
   }
 
   @Post('names/:nid/checks')
+  // Vérifications externes (domaines, réseaux) : bornées pour ne pas
+  // marteler les fournisseurs, réponse privée jamais en cache partagé.
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.OK)
   checks(@Param('nid', ParseUUIDPipe) nid: string, @Body() dto: RunChecksDto) {
@@ -82,6 +88,8 @@ export class NamesController {
   }
 
   @Post('names/:nid/votes')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER', { staff: undefined })
   @HttpCode(HttpStatus.OK)
   vote(@Param('nid', ParseUUIDPipe) nid: string, @CurrentUser() user: AuthUser, @Body() dto: VoteDto) {
@@ -89,6 +97,9 @@ export class NamesController {
   }
 
   @Post('projects/:pid/chosen-name')
+  // Le projet complet renvoyé contient les données privées de la marque.
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.OK)
   async choose(@Param('pid', ParseUUIDPipe) pid: string, @Body() dto: ChooseNameDto, @CurrentUser() user: AuthUser) {

@@ -17,3 +17,23 @@ describe('SignaturesController.publicEmail', () => {
     });
   });
 });
+
+/**
+ * Écritures signatures : coordonnées personnelles et fichiers privés, donc
+ * bornées (le lot ZIP surtout) et jamais servies depuis un cache partagé.
+ */
+describe('SignaturesController écritures bornées et cache privé', () => {
+  it.each([
+    ['création', SignaturesController.prototype.create, 30],
+    ['lot équipe', SignaturesController.prototype.batch, 10],
+    ['mise à jour', SignaturesController.prototype.update, 30],
+  ])('%s : throttle %i/min et private, no-store', (_label, handler, limite) => {
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(limite);
+    expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
+    const headers = Reflect.getMetadata('__headers__', handler) as {
+      name: string;
+      value: string;
+    }[];
+    expect(headers).toContainEqual({ name: 'Cache-Control', value: 'private, no-store' });
+  });
+});

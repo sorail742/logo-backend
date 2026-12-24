@@ -148,6 +148,9 @@ export class AdminService {
   async listUsers(q: AdminListUsersDto) {
     const rows = await this.prisma.user.findMany({
       where: {
+        // Les comptes supprimés ne sont plus des utilisateurs à gérer :
+        // ils faussaient la liste et les compteurs actif/suspendu.
+        deletedAt: null,
         ...(q.role && { role: q.role }),
         ...(q.suspended !== undefined && { suspendedAt: q.suspended ? { not: null } : null }),
         ...(q.q && {
