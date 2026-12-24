@@ -18,6 +18,8 @@ import {
   Element,
   fitText,
   Issue,
+  parseElementContent,
+  parsePresetRules,
   parseRosterCsv,
   PresetRules,
   RosterRow,
@@ -32,6 +34,15 @@ import {
   RosterEntryDto,
   UpdateApparelDesignDto,
 } from './apparel.dto';
+import {
+  toDesignDto,
+  toDesignSummaryDto,
+  toPrintShopDto,
+  toPublicProofDto,
+  toRosterDto,
+  toRulePresetDto,
+  toTemplateDto,
+} from './apparel.presenter';
 
 const DESIGN_INCLUDE = {
   template: { select: { id: true, name: true, category: true } },
@@ -53,24 +64,26 @@ export class ApparelService {
 
   // ─── Supports et préréglages ───
 
-  templates() {
-    return this.prisma.productTemplate.findMany({
+  async templates() {
+    const templates = await this.prisma.productTemplate.findMany({
       where: { isActive: true },
       include: { sizes: { orderBy: { sortOrder: 'asc' } }, zones: { orderBy: { key: 'asc' } } },
       orderBy: { name: 'asc' },
     });
+    return templates.map(toTemplateDto);
   }
 
-  template(id: string) {
-    return this.prisma.productTemplate.findUniqueOrThrow({
+  async template(id: string) {
+    const template = await this.prisma.productTemplate.findUniqueOrThrow({
       where: { id },
       include: { sizes: { orderBy: { sortOrder: 'asc' } }, zones: { orderBy: { key: 'asc' } } },
     });
+    return toTemplateDto(template);
   }
 
   async rulePresets() {
     const presets = await this.prisma.rulePreset.findMany({ orderBy: { name: 'asc' } });
-    return { disclaimer: RULES_DISCLAIMER, presets };
+    return { disclaimer: RULES_DISCLAIMER, presets: presets.map(toRulePresetDto) };
   }
 
   // ─── Tenues ───
@@ -82,14 +95,15 @@ export class ApparelService {
     if (!template?.isActive) throw new BadRequestException('Support introuvable ou désactivé');
     if (dto.rulePresetId)
       await this.prisma.rulePreset.findUniqueOrThrow({ where: { id: dto.rulePresetId } });
-    return this.prisma.apparelDesign.create({
+    const design = await this.prisma.apparelDesign.create({
       data: { projectId, ...dto },
       include: DESIGN_INCLUDE,
     });
+    return toDesignDto(design);
   }
 
-  listDesigns(projectId: string) {
-    return this.prisma.apparelDesign.findMany({
+  async listDesigns(projectId: string) {
+    const designs = await this.prisma.apparelDesign.findMany({
       where: { projectId },
       include: {
         template: { select: { name: true, category: true } },
@@ -97,21 +111,27 @@ export class ApparelService {
       },
       orderBy: { updatedAt: 'desc' },
     });
+    return designs.map(toDesignSummaryDto);
   }
 
-  getDesign(id: string) {
-    return this.prisma.apparelDesign.findUniqueOrThrow({ where: { id }, include: DESIGN_INCLUDE });
+  async getDesign(id: string) {
+    const design = await this.prisma.apparelDesign.findUniqueOrThrow({
+      where: { id },
+      include: DESIGN_INCLUDE,
+    });
+    return toDesignDto(design);
   }
 
   async updateDesign(id: string, dto: UpdateApparelDesignDto) {
     const design = await this.prisma.apparelDesign.findUniqueOrThrow({ where: { id } });
     if (dto.rulePresetId)
       await this.prisma.rulePreset.findUniqueOrThrow({ where: { id: dto.rulePresetId } });
-    return this.prisma.apparelDesign.update({
+    const updated = await this.prisma.apparelDesign.update({
       where: { id },
       data: { ...dto, ...this.unlock(design.status) },
       include: DESIGN_INCLUDE,
     });
+    return toDesignDto(updated);
   }
 
   async deleteDesign(id: string) {
@@ -185,11 +205,11 @@ export class ApparelService {
       }
     }
 
-    const preset = (design.rulePreset?.rules ?? null) as PresetRules | null;
+    const preset = design.rulePreset ? parsePresetRules(design.rulePreset.rules) : null;
     const zones: Zone[] = design.template.zones;
     const elements: Element[] = design.elements.map((e) => ({
       ...e,
-      content: (e.content ?? {}) as Element['content'],
+      content: parseElementContent(e.content),
     }));
 
     const issues: Issue[] = checkDesign({
@@ -250,11 +270,12 @@ export class ApparelService {
 
   // ─── Effectif (TEX-40 à TEX-44) ───
 
-  getRoster(designId: string) {
-    return this.prisma.teamRoster.findUnique({
+  async getRoster(designId: string) {
+    const roster = await this.prisma.teamRoster.findUnique({
       where: { designId },
       include: { entries: { orderBy: { number: 'asc' } } },
     });
+    return toRosterDto(roster);
   }
 
   async importRoster(designId: string, csv: string, name?: string) {
@@ -284,7 +305,7 @@ export class ApparelService {
     const issues = checkRoster(
       normalized,
       design.template.sizes.map((s) => s.label),
-      design.rulePreset?.rules as PresetRules | null,
+      design.rulePreset ? parsePresetRules(design.rulePreset.rules) : null,
     );
     if (issues.some((i) => i.severity === 'error')) {
       throw new UnprocessableEntityException({ message: 'Effectif non conforme', issues });
@@ -364,7 +385,7 @@ export class ApparelService {
       },
     });
     if (!design) throw new NotFoundException('BAT introuvable ou révoqué');
-    return design;
+    return toPublicProofDto(design);
   }
 
   /** Approbation horodatée et tracée (adresse IP, nom du signataire). */
@@ -397,25 +418,31 @@ export class ApparelService {
 
   // ─── Profils atelier (TEX-05) ───
 
-  printShops(workspaceId: string) {
-    return this.prisma.printShopProfile.findMany({
+  async printShops(workspaceId: string) {
+    const shops = await this.prisma.printShopProfile.findMany({
       where: { workspaceId },
       orderBy: { name: 'asc' },
     });
+    return shops.map(toPrintShopDto);
   }
 
-  createPrintShop(workspaceId: string, dto: PrintShopDto) {
+  async createPrintShop(workspaceId: string, dto: PrintShopDto) {
     const data = toShopData(dto) as Omit<
       Prisma.PrintShopProfileUncheckedCreateInput,
       'workspaceId'
     >;
-    return this.prisma.printShopProfile.create({ data: { ...data, workspaceId } });
+    const shop = await this.prisma.printShopProfile.create({ data: { ...data, workspaceId } });
+    return toPrintShopDto(shop);
   }
 
   async updatePrintShop(workspaceId: string, id: string, dto: Partial<PrintShopDto>) {
     const shop = await this.prisma.printShopProfile.findFirst({ where: { id, workspaceId } });
     if (!shop) throw new NotFoundException('Profil atelier introuvable');
-    return this.prisma.printShopProfile.update({ where: { id }, data: toShopData(dto) });
+    const updated = await this.prisma.printShopProfile.update({
+      where: { id },
+      data: toShopData(dto),
+    });
+    return toPrintShopDto(updated);
   }
 
   // ─── Administration (TEX-04) ───
@@ -423,17 +450,18 @@ export class ApparelService {
   async createTemplate(dto: AdminTemplateDto) {
     assertUniqueKeys(dto);
     const { sizes, zones, ...data } = dto;
-    return this.prisma.productTemplate.create({
+    const template = await this.prisma.productTemplate.create({
       data: { ...data, sizes: { create: sizes }, zones: { create: zones.map(zoneData) } },
       include: { sizes: true, zones: true },
     });
+    return toTemplateDto(template);
   }
 
   /** Remplace intégralement tailles et zones : un nouveau support sans déploiement. */
   async updateTemplate(id: string, dto: AdminTemplateDto) {
     assertUniqueKeys(dto);
     const { sizes, zones, ...data } = dto;
-    return this.prisma.$transaction(async (tx) => {
+    const template = await this.prisma.$transaction(async (tx) => {
       await tx.productSize.deleteMany({ where: { templateId: id } });
       await tx.printZone.deleteMany({ where: { templateId: id } });
       return tx.productTemplate.update({
@@ -442,15 +470,17 @@ export class ApparelService {
         include: { sizes: true, zones: true },
       });
     });
+    return toTemplateDto(template);
   }
 
-  upsertRulePreset(dto: AdminRulePresetDto) {
+  async upsertRulePreset(dto: AdminRulePresetDto) {
     const data = { name: dto.name, rules: dto.rules as Prisma.InputJsonValue };
-    return this.prisma.rulePreset.upsert({
+    const preset = await this.prisma.rulePreset.upsert({
       where: { code: dto.code },
       create: { code: dto.code, ...data },
       update: data,
     });
+    return toRulePresetDto(preset);
   }
 }
 

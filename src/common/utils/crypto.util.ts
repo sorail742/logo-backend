@@ -5,9 +5,17 @@ export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString('base64url');
 }
 
-/** Jeton public collé depuis un lien (WhatsApp, e-mail) : bords trimés, casse conservée (base64url). */
+/**
+ * Jeton public collé depuis un lien (WhatsApp, e-mail) : bords trimés,
+ * casse conservée (base64url). Les jetons émis font 24 (kit) ou 32
+ * caractères (BAT, invitation) ; toute autre forme — démesurée ou hors
+ * alphabet base64url — ne peut pas correspondre : elle devient vide,
+ * donc introuvable, sans requête démesurée en base ni empreinte coûteuse.
+ */
 export function cleanPublicToken(token: string): string {
-  return typeof token === 'string' ? token.trim() : token;
+  if (typeof token !== 'string') return token;
+  const trimmed = token.trim();
+  return /^[A-Za-z0-9_-]{1,64}$/.test(trimmed) ? trimmed : '';
 }
 
 /** Empreinte SHA-256 : seuls les hachages des jetons sont stockés en base. */

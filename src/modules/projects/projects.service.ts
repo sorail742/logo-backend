@@ -4,7 +4,7 @@ import { cursorArgs, toPage } from '../../common/dto/pagination.dto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ModerationService } from '../moderation/moderation.service';
 import { activityLabel } from './project-activity';
-import { PROJECT_INCLUDE, toProjectDto } from './project.presenter';
+import { PROJECT_INCLUDE, toActivityDto, toProjectDto } from './project.presenter';
 import { BriefDto, CreateProjectDto, ListProjectsDto, UpdateProjectDto } from './projects.dto';
 
 /** Un projet supprimé reste récupérable 30 jours (PRJ-04). */
@@ -145,13 +145,15 @@ export class ProjectsService {
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
-    return rows.map((row) => ({
-      id: row.id,
-      actor: row.actor?.fullName ?? 'Système',
-      action: activityLabel(row.action, row.after),
-      code: row.action,
-      createdAt: row.createdAt,
-    }));
+    return rows.map((row) =>
+      toActivityDto({
+        id: row.id,
+        actor: row.actor?.fullName ?? 'Système',
+        action: activityLabel(row.action, row.after),
+        code: row.action,
+        createdAt: row.createdAt,
+      }),
+    );
   }
 
   /** Purge des projets restés plus de 30 jours dans la corbeille (tâche de maintenance). */

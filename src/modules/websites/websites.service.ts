@@ -26,6 +26,12 @@ import { emailSignatureDataSchema } from '../../render/email-signature';
 import { NotificationsService } from '../notifications/notifications.service';
 import { WebsiteRenderService, type SiteBrand, type SiteRecord } from './website-render.service';
 import { normalizeSiteSlug, type AddWebsiteMediaDto, type SiteMessageDto, type UpdateWebsiteDto } from './websites.dto';
+import {
+  presentWebsiteEnvelope,
+  toWebsiteBrandDto,
+  toWebsiteMediaDto,
+  toWebsiteMessageDto,
+} from './websites.presenter';
 
 /** Images téléversées par site, et taille maximale de chacune. */
 export const MAX_SITE_MEDIA = 24;
@@ -201,7 +207,8 @@ export class WebsitesService {
     const storageKey = `sites/${id}/media/${media.id}`;
     await this.storage.put(storageKey, data, mimeType);
     await this.prisma.websiteMedia.update({ where: { id: media.id }, data: { storageKey } });
-    return { id: media.id, url: this.render.mediaUrl(media.id), alt: media.alt };
+    const presented = toWebsiteMediaDto(media, this.render.mediaUrl(media.id));
+    return { id: presented.id, url: presented.url, alt: presented.alt };
   }
 
   /** Suppression d'une image : ses emplois dans le contenu disparaissent avec elle. */
@@ -209,7 +216,8 @@ export class WebsitesService {
     const site = await this.find(id);
     const media = site.media.find((m) => m.id === mediaId);
     if (!media) throw new NotFoundException('Image introuvable');
-    const content = site.content as unknown as SiteContent;
+    // Contenu relu validé comme à la publication : corrompu = refus propre, pas un 500.
+    const content = this.parse(site.content);
     const sections = content.sections.map((section) => {
       if (
         section.type === 'hero' &&
@@ -249,7 +257,7 @@ export class WebsitesService {
   async brand(id: string) {
     const site = await this.find(id);
     const brand = await this.brandOf(site);
-    return { name: brand.name, logoId: brand.logoId, assets: brand.assets };
+    return toWebsiteBrandDto(brand);
   }
 
   async messages(id: string) {
@@ -259,7 +267,7 @@ export class WebsitesService {
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
-    return { items };
+    return { items: items.map(toWebsiteMessageDto) };
   }
 
   async markMessage(id: string, messageId: string, read: boolean) {
@@ -268,10 +276,11 @@ export class WebsitesService {
       select: { id: true },
     });
     if (!message) throw new NotFoundException('Message introuvable');
-    return this.prisma.websiteMessage.update({
+    const updated = await this.prisma.websiteMessage.update({
       where: { id: messageId },
       data: { readAt: read ? new Date() : null },
     });
+    return toWebsiteMessageDto(updated);
   }
 
   async removeMessage(id: string, messageId: string) {
@@ -334,7 +343,7 @@ export class WebsitesService {
       select: { storageKey: true, mimeType: true },
     });
     if (!media?.storageKey) throw new NotFoundException('Image introuvable');
-    const data = await this.storage.get(media.storageKey).catch(() => null);
+    const data = await this.storage.get(media.storageKey, MAX_MEDIA_BYTES).catch(() => null);
     if (!data) throw new NotFoundException('Image introuvable');
     return { data, mimeType: media.mimeType };
   }
@@ -426,38 +435,29 @@ export class WebsitesService {
   }
 
   private async present(site: SiteRow) {
+    // Même validation qu'à la publication : ne jamais renvoyer un contenu
+    // corrompu que l'éditeur planterait en l'affichant.
+    const content = this.parse(site.content);
     const [unread, brand] = await Promise.all([
       this.prisma.websiteMessage.count({ where: { websiteId: site.id, readAt: null } }),
       this.render.identity(site),
     ]);
-    return {
-      id: site.id,
-      projectId: site.projectId,
-      slug: site.slug,
-      logoId: site.logoId,
-      content: site.content as unknown as SiteContent,
-      published: site.published,
-      publishedAt: site.publishedAt,
-      /** Modifications enregistrées depuis la dernière publication. */
-      dirty: site.published && !!site.publishedAt && site.updatedAt > site.publishedAt,
-      views: site.views,
+    const envelope = presentWebsiteEnvelope(site, {
       url: this.render.siteUrl(site.slug),
       formUrl: this.render.formUrl(site.id),
       assetsUrl: this.render.publicUrl,
-      media: site.media.map((m) => ({
-        id: m.id,
-        url: this.render.mediaUrl(m.id),
-        alt: m.alt,
-        mimeType: m.mimeType,
-        sizeBytes: m.sizeBytes,
-      })),
       unreadMessages: unread,
       /** Logo affiché (le choisi, sinon le favori ou le plus récent) ; null si le projet n'en a plus. */
       displayedLogoId: brand?.logoId ?? null,
       /** Offre gratuite : mention de la plateforme imposée, export réservé. */
       free: brand?.free ?? true,
-      createdAt: site.createdAt,
-      updatedAt: site.updatedAt,
+      /** Modifications enregistrées depuis la dernière publication. */
+      dirty: site.published && !!site.publishedAt && site.updatedAt > site.publishedAt,
+    });
+    return {
+      ...envelope,
+      content,
+      media: site.media.map((m) => toWebsiteMediaDto(m, this.render.mediaUrl(m.id))),
     };
   }
 

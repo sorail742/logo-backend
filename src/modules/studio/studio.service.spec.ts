@@ -187,6 +187,62 @@ describe('Studio — historique des versions', () => {
   });
 });
 
+describe('Studio — document relu corrompu', () => {
+  it('version corrompue : pageCount 0, restauration et duplication refusées sans écriture', async () => {
+    const { service, versions } = makeService();
+    const design = await createDesign(service);
+    versions.push({
+      id: 'version-corrompue',
+      designId: design.id,
+      name: 'Cassée',
+      doc: null,
+      thumbnail: null,
+      createdAt: new Date(1_800_000_000_000),
+    });
+    const list = await service.listVersions(design.id);
+    expect(list).toEqual([expect.objectContaining({ id: 'version-corrompue', pageCount: 0 })]);
+    await expect(service.restoreVersion(design.id, 'version-corrompue')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(
+      service.duplicateVersion(design.id, 'version-corrompue', 'user-1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    // Aucun instantané ajouté, création inchangée.
+    expect(versions).toHaveLength(1);
+    expect((await service.get(design.id)).name).toBe('Affiche');
+  });
+
+  it('document courant corrompu : duplication et export refusés, aucune tâche', async () => {
+    const { service, designs, enqueue } = makeService();
+    const design = await createDesign(service);
+    designs.get(design.id)!.doc = { version: 1, width: 'large', pages: 'aucune' };
+    await expect(service.duplicate(design.id, 'user-1')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(
+      service.requestExport(
+        { projectId: 'project-1', workspaceId: 'ws-1', actorId: 'user-1' },
+        design.id,
+        { format: 'pdf' },
+        'key-1',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(designs.size).toBe(1);
+    // La lecture pour l'éditeur refuse aussi, au lieu de renvoyer le document tel quel.
+    await expect(service.get(design.id)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('lecture : document validé et dimensions du document, pas de la ligne', async () => {
+    const { service, designs } = makeService();
+    const design = await createDesign(service);
+    designs.get(design.id)!.width = 9999;
+    const full = await service.get(design.id);
+    expect(full.width).toBe((full.doc as ReturnType<typeof docNamed>).width);
+    expect(full.width).not.toBe(9999);
+  });
+});
+
 describe('Studio — favoris et corbeille', () => {
   it('favori basculé et présent dans les résumés', async () => {
     const { service } = makeService();

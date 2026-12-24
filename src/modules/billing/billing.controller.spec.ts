@@ -39,3 +39,23 @@ describe('BillingController.credits', () => {
     );
   });
 });
+
+describe('BillingController.plans', () => {
+  it('ne sert que les offres actives, triées par prix, montants en chaîne', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'p1', code: 'FREE', name: 'Gratuit', priceGnf: 0n, interval: null,
+        monthlyCredits: 0, maxMembers: 1, features: [], isActive: true,
+      },
+    ]);
+    const controller = new BillingController({ plan: { findMany } } as never);
+    const result = await controller.plans();
+    expect(findMany).toHaveBeenCalledWith({
+      where: { isActive: true },
+      orderBy: { priceGnf: 'asc' },
+    });
+    expect(result).toEqual([
+      expect.objectContaining({ code: 'FREE', priceGnf: '0', isActive: true }),
+    ]);
+  });
+});

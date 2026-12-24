@@ -319,4 +319,53 @@ describe('énumérations textile', () => {
     });
     expect(await validate(created)).not.toHaveLength(0);
   });
+
+  it('profil atelier borné : trait minimum, couleurs vinyle, mesures', async () => {
+    const shop = (extra: Record<string, unknown>) =>
+      plainToInstance(PrintShopDto, {
+        name: 'Atelier Conakry',
+        techniques: ['DTF'],
+        maxPrintWMm: 400,
+        maxPrintHMm: 500,
+        ...extra,
+      });
+    expect(
+      await validate(
+        shop({
+          minStrokeMm: { DTF: 1, FLOCK: 3 },
+          vinylColors: [{ name: ' Blanc ', hex: 'ffffff', ref: 'Poli-Flex 4410' }],
+          garmentSizes: { M: { chestMm: 520 } },
+        }),
+      ),
+    ).toHaveLength(0);
+    // Trait qui désactiverait le contrôle, technique inconnue, valeur textuelle.
+    expect(await validate(shop({ minStrokeMm: { DTF: -1 } }))).not.toHaveLength(0);
+    expect(await validate(shop({ minStrokeMm: { DTF: 0 } }))).not.toHaveLength(0);
+    expect(await validate(shop({ minStrokeMm: { DTF: 11 } }))).not.toHaveLength(0);
+    expect(await validate(shop({ minStrokeMm: { PEINTURE: 1 } }))).not.toHaveLength(0);
+    expect(await validate(shop({ minStrokeMm: { DTF: '1' } }))).not.toHaveLength(0);
+    // Couleurs vinyle : plafond et forme vérifiée.
+    expect(
+      await validate(
+        shop({ vinylColors: Array.from({ length: 65 }, () => ({ name: 'Blanc', hex: '#FFFFFF' })) }),
+      ),
+    ).not.toHaveLength(0);
+    expect(
+      await validate(shop({ vinylColors: [{ name: 'Blanc', hex: 'rouge' }] })),
+    ).not.toHaveLength(0);
+    expect(await validate(shop({ vinylColors: ['blanc'] }))).not.toHaveLength(0);
+    // Mesures : nombre de clés et taille sérialisée bornés.
+    expect(
+      await validate(
+        shop({
+          garmentSizes: Object.fromEntries(
+            Array.from({ length: 51 }, (_, i) => [`taille_${i}`, i]),
+          ),
+        }),
+      ),
+    ).not.toHaveLength(0);
+    expect(
+      await validate(shop({ garmentSizes: { M: 'x'.repeat(9000) } })),
+    ).not.toHaveLength(0);
+  });
 });

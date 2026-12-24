@@ -31,6 +31,7 @@ import {
 import type { Response } from 'express';
 import type { WorkspaceContext } from '../../common/auth-user';
 import { CurrentWorkspace, WorkspaceAccess } from '../../common/decorators';
+import { contentDisposition } from '../../common/storage/storage.service';
 import { JobEventsService } from './job-events.service';
 import { IMAGE_ASPECTS, IMAGE_STYLES } from '../../shared/ai-schemas';
 import { JobsService } from './jobs.service';
@@ -483,8 +484,7 @@ export class JobsController {
     res.setHeader('Content-Length', String(data.length));
     // inline pour l'aperçu/Studio, attachment quand l'utilisateur télécharge :
     // le navigateur enregistre alors le fichier sous son nom parlant.
-    const disposition = download === 'true' ? 'attachment' : 'inline';
-    res.setHeader('Content-Disposition', `${disposition}; filename="${name.replace(/["\\]/g, '_')}"`);
+    res.setHeader('Content-Disposition', contentDisposition(name, download !== 'true'));
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(data);

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { readLimitedJson } from '../../common/utils/limited-body.util';
 
 // « Écriture magique » du Studio : réécrire, raccourcir, allonger ou titrer un
 // texte de la création. Groq quand il est configuré (AI_PROVIDER=groq et clé
@@ -25,6 +26,8 @@ export interface WritingResult {
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const TIMEOUT_MS = 20_000;
+/** Réponse Groq bornée en taille : au-delà, repli local étiqueté comme un échec. */
+const MAX_GROQ_JSON_BYTES = 1024 * 1024;
 const MAX_OUTPUT = 2000;
 
 const INSTRUCTIONS: Record<WritingAction, string> = {
@@ -139,10 +142,10 @@ export class StudioWritingService {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`Groq HTTP ${res.status}`);
-      const data = (await res.json()) as {
+      const data = (await readLimitedJson(res, MAX_GROQ_JSON_BYTES)) as {
         choices?: { message?: { content?: string } }[];
-      };
-      const content = data.choices?.[0]?.message?.content;
+      } | null;
+      const content = data?.choices?.[0]?.message?.content;
       const parsed: unknown = content ? JSON.parse(content) : null;
       const text =
         parsed && typeof parsed === 'object' && 'text' in parsed

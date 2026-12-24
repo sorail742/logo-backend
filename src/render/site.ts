@@ -421,7 +421,7 @@ function heroSection(s: Section<'hero'>, ctx: Ctx) {
     : `<div class="hero-mark">${inlineSvg(mark, 'hm-')}</div>`;
   const subtitle = s.subtitle ? `<p class="lead">${esc(s.subtitle)}</p>` : '';
   const external =
-    s.ctaTarget === 'whatsapp' && ctx.whatsapp ? ' target="_blank" rel="noopener"' : '';
+    s.ctaTarget === 'whatsapp' && ctx.whatsapp ? ' target="_blank" rel="noopener noreferrer"' : '';
   return `<section class="hero" id="${anchors.hero}"><div class="container grid"><div><h1>${esc(s.title)}</h1>${subtitle}<div class="actions"><a class="btn" href="${esc(targets[s.ctaTarget])}"${external}>${esc(s.cta)} ${icon(UI_ICONS.arrow, 18)}</a><a class="btn btn-ghost" href="#${anchors.about}">${esc(labels.more)}</a></div></div><div class="hero-visual">${visual}</div></div></section>`;
 }
 
@@ -487,7 +487,7 @@ function contactItems(ctx: Ctx) {
     );
   if (ctx.whatsapp)
     items.push(
-      `<li>${icon(UI_ICONS.chat)}<div><strong>${labels.whatsapp}</strong><br><a href="${esc(ctx.whatsapp)}" target="_blank" rel="noopener">${esc(contact.whatsapp)}</a></div></li>`,
+      `<li>${icon(UI_ICONS.chat)}<div><strong>${labels.whatsapp}</strong><br><a href="${esc(ctx.whatsapp)}" target="_blank" rel="noopener noreferrer">${esc(contact.whatsapp)}</a></div></li>`,
     );
   if (contact.email)
     items.push(
@@ -496,7 +496,7 @@ function contactItems(ctx: Ctx) {
   if (contact.address) {
     const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(contact.address)}`;
     items.push(
-      `<li>${icon(UI_ICONS.pin)}<div><strong>${labels.address}</strong><br>${esc(contact.address)}<br><a href="${esc(map)}" target="_blank" rel="noopener">${labels.map}</a></div></li>`,
+      `<li>${icon(UI_ICONS.pin)}<div><strong>${labels.address}</strong><br>${esc(contact.address)}<br><a href="${esc(map)}" target="_blank" rel="noopener noreferrer">${labels.map}</a></div></li>`,
     );
   }
   if (contact.hours)
@@ -556,8 +556,10 @@ function hasContent(section: SiteSection) {
 
 // ─── Page ───
 
+// Envoi borné à 75 s (réveil de l'API gratuite) : sans délai, un serveur muet
+// laissait le bouton désactivé et « envoi… » affichés indéfiniment.
 const FORM_SCRIPT = (sent: string, error: string, sending: string) =>
-  `(function(){var f=document.getElementById('contact-form');if(!f||!f.dataset.action)return;var s=f.querySelector('.form-status'),b=f.querySelector('button');f.addEventListener('submit',function(e){e.preventDefault();if(!f.reportValidity())return;var d=new URLSearchParams(new FormData(f));d.set('email',(d.get('email')||'').trim().toLowerCase());b.disabled=true;s.textContent=${JSON.stringify(sending)};fetch(f.dataset.action,{method:'POST',body:d}).then(function(r){if(!r.ok)throw r;f.reset();s.textContent=${JSON.stringify(sent)}}).catch(function(){s.textContent=${JSON.stringify(error)}}).finally(function(){b.disabled=false})})})();`;
+  `(function(){var f=document.getElementById('contact-form');if(!f||!f.dataset.action)return;var s=f.querySelector('.form-status'),b=f.querySelector('button');f.addEventListener('submit',function(e){e.preventDefault();if(!f.reportValidity())return;var d=new URLSearchParams(new FormData(f));d.set('email',(d.get('email')||'').trim().toLowerCase());b.disabled=true;s.textContent=${JSON.stringify(sending)};var c=window.AbortController?new AbortController():null,t=c?setTimeout(function(){c.abort()},75000):0;fetch(f.dataset.action,{method:'POST',body:d,signal:c?c.signal:undefined}).then(function(r){if(!r.ok)throw r;f.reset();s.textContent=${JSON.stringify(sent)}}).catch(function(){s.textContent=${JSON.stringify(error)}}).finally(function(){clearTimeout(t);b.disabled=false})})})();`;
 
 function structuredData(input: SiteRenderInput) {
   const { content, name, urls } = input;
@@ -628,7 +630,7 @@ function footerMarkup(ctx: Ctx) {
   const socials = SITE_SOCIALS.map((key) => {
     const href = content.social[key] ? safeHref(content.social[key]) : null;
     return href
-      ? `<a href="${esc(href)}" target="_blank" rel="noopener">${SOCIAL_LABELS[key]}</a>`
+      ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${SOCIAL_LABELS[key]}</a>`
       : '';
   }).join('');
   const follow = socials
@@ -636,7 +638,7 @@ function footerMarkup(ctx: Ctx) {
     : '';
   const credit =
     content.credit && platform
-      ? `<p class="credit">${esc(ctx.labels.credit)} <a href="${esc(platform.url)}" target="_blank" rel="noopener">${esc(platform.name)}</a></p>`
+      ? `<p class="credit">${esc(ctx.labels.credit)} <a href="${esc(platform.url)}" target="_blank" rel="noopener noreferrer">${esc(platform.name)}</a></p>`
       : '';
   const year = new Date().getFullYear();
   return `<footer class="site-footer"><div class="container"><div><strong>${esc(name)}</strong><br>© ${year} ${esc(name)}. ${esc(ctx.labels.rights)}</div>${follow}${credit}</div></footer>`;
@@ -669,7 +671,7 @@ export function renderSiteHtml(input: SiteRenderInput): string {
     )
     .join('');
   const chat = whatsapp
-    ? `<a class="chat" href="${esc(whatsapp)}" target="_blank" rel="noopener" aria-label="${esc(labels.chat)}">${icon(UI_ICONS.chat)}<span>${esc(labels.whatsapp)}</span></a>`
+    ? `<a class="chat" href="${esc(whatsapp)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(labels.chat)}">${icon(UI_ICONS.chat)}<span>${esc(labels.whatsapp)}</span></a>`
     : '';
   // Aperçu (formulaire inactif) : pas de script.
   const script =

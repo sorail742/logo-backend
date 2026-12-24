@@ -29,6 +29,15 @@ import {
   ListCreditRequestsDto,
   ReviewSignatureDto,
 } from './admin.dto';
+import {
+  toAdminStatsDto,
+  toAdminUserDetailDto,
+  toAdminUserDto,
+  toAuditEntryDto,
+  toBlockedTermDto,
+  toCreditRequestDto,
+  toModerationItemDto,
+} from './admin.presenter';
 
 const USER_SELECT = {
   id: true,
@@ -121,7 +130,7 @@ export class AdminService {
       };
     });
 
-    return {
+    return toAdminStatsDto({
       period: { from: since, to: new Date() },
       users,
       projects,
@@ -133,7 +142,7 @@ export class AdminService {
       revenueGnf: Number(revenue._sum.amountGnf ?? 0),
       aiCostUsd: (aiCost._sum.costUsdMicros ?? 0) / 1_000_000,
       daily,
-    };
+    });
   }
 
   async listUsers(q: AdminListUsersDto) {
@@ -154,17 +163,17 @@ export class AdminService {
       ...cursorArgs(q),
     });
     const page = toPage(rows, q.limit);
-    return { ...page, items: page.items.map(toAdminUser) };
+    return { ...page, items: page.items.map((row) => toAdminUserDto(toAdminUser(row))) };
   }
 
-  getUser(userId: string) {
-    return this.prisma.user.findUniqueOrThrow({
+  async getUser(userId: string) {
+    return toAdminUserDetailDto(await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: {
         ...USER_SELECT,
         memberships: { select: { role: true, workspace: { select: { id: true, name: true, creditBalance: true } } } },
       },
-    });
+    }));
   }
 
   async updateUser(actor: AuthUser, userId: string, dto: AdminUpdateUserDto, ip: string) {
@@ -204,8 +213,10 @@ export class AdminService {
       after: { ...after, resetTwoFactor: dto.resetTwoFactor ?? false },
       ip,
     });
-    return toAdminUser(
-      await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: ADMIN_USER_SELECT }),
+    return toAdminUserDto(
+      toAdminUser(
+        await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: ADMIN_USER_SELECT }),
+      ),
     );
   }
 
@@ -315,7 +326,7 @@ export class AdminService {
       select: { id: true, fullName: true },
     });
     const nameOf = (uid: string | null) => people.find((p) => p.id === uid)?.fullName ?? null;
-    return {
+    return toCreditRequestDto({
       id: r.id,
       workspaceId: r.workspaceId,
       workspaceName: r.workspace.name,
@@ -327,7 +338,7 @@ export class AdminService {
       decisionNote: r.decisionNote,
       decidedAt: r.decidedAt,
       createdAt: r.createdAt,
-    };
+    });
   }
 
   async auditLogs(q: AuditQueryDto) {
@@ -343,20 +354,21 @@ export class AdminService {
     });
     const page = toPage(rows, q.limit);
     // Type AuditEntry du front : nom de l'auteur à plat, détails avant / après conservés.
-    return { ...page, items: page.items.map((row) => ({ ...row, actorName: row.actor?.fullName ?? 'Système' })) };
+    return { ...page, items: page.items.map((row) => toAuditEntryDto({ ...row, actorName: row.actor?.fullName ?? 'Système' })) };
   }
 
   // ─── Liste noire (ADM-12) ───
 
-  blockedTerms() {
-    return this.prisma.blockedTerm.findMany({ orderBy: [{ scope: 'asc' }, { term: 'asc' }] });
+  async blockedTerms() {
+    const rows = await this.prisma.blockedTerm.findMany({ orderBy: [{ scope: 'asc' }, { term: 'asc' }] });
+    return rows.map(toBlockedTermDto);
   }
 
   async addBlockedTerm(actor: AuthUser, dto: BlockedTermDto, ip: string) {
     const term = await this.prisma.blockedTerm.create({ data: dto });
     this.moderation.invalidate();
     await this.audit.log({ actorId: actor.id, action: 'blocked-term.create', entityType: 'BlockedTerm', entityId: term.id, after: term, ip });
-    return term;
+    return toBlockedTermDto(term);
   }
 
   async removeBlockedTerm(actor: AuthUser, id: string, ip: string) {
@@ -380,7 +392,7 @@ export class AdminService {
         const stamp = stampDataSchema.parse(signature.data);
         const blocked = await this.moderation.findBlocked(stampTerms(stamp).join(' '), 'STAMP');
         const terms = stampReviewTerms(stamp, blocked);
-        return {
+        return toModerationItemDto({
           id: signature.id,
           kind: 'STAMP' as const,
           title: stamp.ringText,
@@ -392,7 +404,7 @@ export class AdminService {
             ? (await this.storage.get(signature.fileKey).catch(() => null))?.toString('utf8') ??
               renderStampSvg(stamp)
             : renderStampSvg(stamp),
-        };
+        });
       }),
     );
   }

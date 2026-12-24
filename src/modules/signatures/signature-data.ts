@@ -42,6 +42,43 @@ export function parseSignatureData(kind: SignatureKind, raw: unknown): Signature
   return { kind, data: parsed.data } as SignatureData;
 }
 
+/**
+ * Données relues en base pour l'affichage : validées par le même schéma que
+ * l'écriture ; hors forme (corruption, ancien format) = repli vide du type,
+ * jamais un cast qui casse l'écran des signatures. Les chemins qui produisent
+ * un fichier restent stricts (parseSignatureData).
+ */
+export function presentSignatureData(
+  kind: SignatureKind,
+  raw: unknown,
+): EmailSignatureData | HandwrittenData | StampData {
+  const parsed = SCHEMAS[kind].safeParse(raw);
+  if (parsed.success) return parsed.data;
+  if (kind === 'EMAIL')
+    return {
+      fullName: '',
+      jobTitle: '',
+      phones: [],
+      email: '',
+      website: '',
+      address: '',
+      socials: [],
+      photoUrl: '',
+      legal: '',
+    };
+  if (kind === 'STAMP')
+    return {
+      shape: 'round',
+      ringText: '',
+      bottomText: '',
+      centerText: '',
+      centerMode: 'acronym',
+      ink: 'blue',
+      inkEffect: false,
+    };
+  return { text: '', fontId: 'montserrat', ink: 'blue' };
+}
+
 export function emailTemplateKey(key?: string | null): EmailTemplateKey {
   const normalized = key?.trim().toLowerCase();
   if (!normalized) return 'classic';

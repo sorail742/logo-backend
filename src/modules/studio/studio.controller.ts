@@ -34,6 +34,7 @@ import {
 } from './studio.dto';
 import { StudioCutoutService } from './studio-cutout.service';
 import { StudioImagesService } from './studio-images.service';
+import { toStudioCutoutDto, toStudioTranslateDto, toStudioWritingDto } from './studio.presenter';
 import { StudioService } from './studio.service';
 import { StudioTranslateService } from './studio-translate.service';
 import { StudioWritingService } from './studio-writing.service';
@@ -118,7 +119,7 @@ export class StudioController {
       idempotencyKey,
     );
     await this.audit.log(projectEvent(pid, user.id, 'studio.cutout'));
-    return result;
+    return toStudioCutoutDto(result);
   }
 
   /** « Écriture magique » : réécrire / raccourcir / allonger / titrer (Groq ou repli local étiqueté). */
@@ -129,7 +130,7 @@ export class StudioController {
   async writeText(@Param('pid', ParseUUIDPipe) pid: string, @Body() dto: StudioWritingDto, @CurrentUser() user: AuthUser) {
     const result = await this.writing.write(dto);
     await this.audit.log(projectEvent(pid, user.id, 'studio.writing', { action: dto.action, provider: result.provider }));
-    return result;
+    return toStudioWritingDto(result, dto.text);
   }
 
   /** Traduction FR ↔ EN des textes d'une création (Groq ou repli local étiqueté). */
@@ -140,7 +141,7 @@ export class StudioController {
   async translateTexts(@Param('pid', ParseUUIDPipe) pid: string, @Body() dto: StudioTranslateDto, @CurrentUser() user: AuthUser) {
     const result = await this.translate.translate(dto);
     await this.audit.log(projectEvent(pid, user.id, 'studio.translate', { target: dto.target, count: dto.texts.length, provider: result.provider }));
-    return result;
+    return toStudioTranslateDto(result, dto.texts);
   }
 
   @Get('studio-designs/:sdid')

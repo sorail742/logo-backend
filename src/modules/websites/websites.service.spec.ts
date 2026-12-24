@@ -33,3 +33,39 @@ describe('page publique du site', () => {
     expect(findUnique).not.toHaveBeenCalled();
   });
 });
+
+describe('contenu de site relu en base', () => {
+  function service(site: unknown) {
+    const prisma = {
+      website: { findUnique: jest.fn().mockResolvedValue(site) },
+      websiteMessage: { count: jest.fn().mockResolvedValue(0) },
+      $transaction: jest.fn(),
+    };
+    const render = { identity: jest.fn().mockResolvedValue(null) };
+    const svc = new WebsitesService(prisma as never, {} as never, render as never, {} as never);
+    return { svc, prisma, render };
+  }
+
+  it('lecture : contenu corrompu refusé proprement, rien renvoyé à l’éditeur', async () => {
+    const { svc, render } = service({
+      id: 'site-1',
+      projectId: 'p1',
+      slug: 'cafe',
+      logoId: null,
+      content: { sections: 'pas-une-liste' },
+      media: [],
+    });
+    await expect(svc.get('p1')).rejects.toMatchObject({ status: 400 });
+    expect(render.identity).not.toHaveBeenCalled();
+  });
+
+  it('suppression d’image : contenu corrompu refusé avant toute écriture', async () => {
+    const { svc, prisma } = service({
+      id: 'site-1',
+      content: null,
+      media: [{ id: 'media-1', storageKey: 'k' }],
+    });
+    await expect(svc.removeMedia('site-1', 'media-1')).rejects.toMatchObject({ status: 400 });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});

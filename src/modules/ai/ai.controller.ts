@@ -2,6 +2,7 @@ import { Controller, Get, Header } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AiStatusService } from './ai-status.service';
+import { toAiStatusDto } from './ai.presenter';
 
 /**
  * État de configuration IA, authentifié (garde JWT globale, pas de @Public) :
@@ -17,6 +18,6 @@ export class AiController {
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   status() {
-    return this.statusService.status();
+    return toAiStatusDto(this.statusService.status());
   }
 }

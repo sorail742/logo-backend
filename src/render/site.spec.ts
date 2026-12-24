@@ -92,7 +92,15 @@ describe('site web', () => {
     // E-mail du formulaire envoyé canonique, comme côté serveur.
     expect(html).toContain('autocapitalize="none"');
     expect(html).toContain("d.set('email',(d.get('email')||'').trim().toLowerCase())");
+    // Envoi borné : un serveur muet ne bloque pas le bouton indéfiniment.
+    expect(html).toContain('setTimeout(function(){c.abort()},75000)');
+    expect(html).toContain('signal:c?c.signal:undefined');
+    expect(html).toContain('clearTimeout(t);b.disabled=false');
     expect(html).toContain('https://wa.me/224620000000');
+    // Liens externes : aucun Referer ne repart vers WhatsApp, les cartes
+    // ou les réseaux sociaux (même règle no-referrer que l'app et l'API).
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).not.toContain('rel="noopener"');
     expect(html).toContain("src:url('/fonts/montserrat-700-latin.woff')");
     // Témoignages et questions masqués par défaut : ni section, ni lien de menu.
     expect(html).not.toContain('id="temoignages"');

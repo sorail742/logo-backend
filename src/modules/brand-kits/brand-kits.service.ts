@@ -16,6 +16,7 @@ import { kitFonts, kitPalette, type KitContent } from '../../render/brand-kit';
 import { CREDIT_COSTS } from '../../shared/credit-costs';
 import { workspacePlan } from '../billing/plan-features';
 import { JobsService } from '../jobs/jobs.service';
+import { toJobAcceptedDto } from '../jobs/jobs.presenter';
 import { logoSource, parseSpec } from '../logos/logo-source';
 import { TYPED_NAME_MEANING } from '../projects/projects.service';
 import { kitLogo, parseKitContent, toBrandKitDto, type KitFiles } from './brand-kit.presenter';
@@ -207,7 +208,7 @@ export class BrandKitsService {
       },
       select: { id: true },
     });
-    if (running) return { jobId: running.id, costCredits: 0 };
+    if (running) return toJobAcceptedDto({ jobId: running.id, costCredits: 0 });
 
     const paid = (await this.paidGuides(ctx.projectId)).has(kitId);
     return this.jobs.enqueue({
@@ -234,7 +235,7 @@ export class BrandKitsService {
       idempotencyKey,
       actorId: ctx.actorId,
     });
-    return { ...job, restricted: input.watermark !== null };
+    return toJobAcceptedDto({ ...job, restricted: input.watermark !== null });
   }
 
   /**

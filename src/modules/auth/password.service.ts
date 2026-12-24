@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { createHash } from 'node:crypto';
+import { readLimitedBytes } from '../../common/utils/limited-body.util';
 
 /** Hachage argon2id et contrôle des mots de passe compromis (§14.1). */
 @Injectable()
@@ -38,7 +39,11 @@ export class PasswordService {
         signal: AbortSignal.timeout(2000),
       });
       if (!res.ok) return false;
-      const body = await res.text();
+      // Réponse bornée (quelques dizaines de Ko avec le remplissage) :
+      // trop lourde = service indisponible, l'inscription n'est pas bloquée.
+      const bytes = await readLimitedBytes(res, 1024 * 1024);
+      if (!bytes) return false;
+      const body = bytes.toString('utf8');
       return body.split('\n').some((line) => {
         const [hashSuffix, count] = line.trim().split(':');
         return hashSuffix === suffix && Number(count) > 0;

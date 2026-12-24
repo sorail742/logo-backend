@@ -9,11 +9,14 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
-import { Readable } from 'node:stream';
-import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import type Redis from 'ioredis';
 import { z } from 'zod';
 import { REDIS } from '../../common/redis/redis.module';
+import {
+  parseLimitedJsonText,
+  readLimitedBytes,
+  readLimitedJson,
+} from '../../common/utils/limited-body.util';
 import type { Env } from '../../config/env';
 
 // Banque de photos du Studio : recherche Pexels (licence libre, attribution appréciée) et
@@ -27,6 +30,8 @@ const PHOTO_TTL_S = 86400;
 /** Côté maximal téléchargé : le Studio réduit de toute façon à 2 400 px. */
 const DOWNLOAD_SIDE = 2400;
 const MAX_DOWNLOAD_BYTES = 15 * 1024 * 1024;
+/** Métadonnées d'une page de 24 photos ou d'une fiche : très loin de 1 Mo en vrai. */
+const MAX_JSON_BYTES = 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export type PhotoOrientation = 'landscape' | 'portrait' | 'square';
@@ -202,7 +207,10 @@ export class PhotosService {
       this.logger.warn(`Téléchargement Pexels refusé (statut ${response.status})`);
       throw new BadGatewayException({ message: 'Photo indisponible', code: 'PHOTOS_UNAVAILABLE' });
     }
-    return { data: await readLimited(response, MAX_DOWNLOAD_BYTES), contentType };
+    const data = await readLimitedBytes(response, MAX_DOWNLOAD_BYTES);
+    if (!data)
+      throw new BadGatewayException({ message: 'Photo trop lourde', code: 'PHOTOS_UNAVAILABLE' });
+    return { data, contentType };
   }
 
   private async call(path: string, ttl: number): Promise<unknown> {
@@ -213,8 +221,10 @@ export class PhotosService {
       });
     }
     const cacheKey = `library:pexels:${createHash('sha256').update(path).digest('hex')}`;
-    const cached = await this.redis.get(cacheKey);
-    if (cached) return JSON.parse(cached) as unknown;
+    // Cache borné à la même taille que l'écriture : une valeur corrompue
+    // ou démesurée est ignorée et redemandée à Pexels plutôt que parsée.
+    const cached = parseLimitedJsonText(await this.redis.get(cacheKey), MAX_JSON_BYTES);
+    if (cached !== null) return cached;
 
     const response = await this.fetch(`${API_URL}${path}`, {
       Authorization: this.apiKey,
@@ -234,7 +244,14 @@ export class PhotosService {
         code: 'PHOTOS_UNAVAILABLE',
       });
     }
-    const body = (await response.json()) as unknown;
+    const body = await readLimitedJson(response, MAX_JSON_BYTES);
+    if (body === null) {
+      this.logger.warn('Pexels : réponse JSON trop lourde ou illisible');
+      throw new BadGatewayException({
+        message: 'Banque de photos injoignable',
+        code: 'PHOTOS_UNAVAILABLE',
+      });
+    }
     await this.redis.set(cacheKey, JSON.stringify(body), 'EX', ttl);
     return body;
   }
@@ -256,20 +273,3 @@ export class PhotosService {
   }
 }
 
-async function readLimited(response: Response, max: number) {
-  if (Number(response.headers.get('content-length') ?? 0) > max)
-    throw new BadGatewayException({ message: 'Photo trop lourde', code: 'PHOTOS_UNAVAILABLE' });
-  if (!response.body)
-    throw new BadGatewayException({ message: 'Photo indisponible', code: 'PHOTOS_UNAVAILABLE' });
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  // Quitter la boucle (exception comprise) annule la lecture du flux.
-  for await (const chunk of Readable.fromWeb(response.body as WebReadableStream<Uint8Array>)) {
-    const bytes = chunk as Buffer;
-    size += bytes.byteLength;
-    if (size > max)
-      throw new BadGatewayException({ message: 'Photo trop lourde', code: 'PHOTOS_UNAVAILABLE' });
-    chunks.push(bytes);
-  }
-  return Buffer.concat(chunks);
-}

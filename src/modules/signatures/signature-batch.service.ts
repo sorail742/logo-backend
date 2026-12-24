@@ -18,16 +18,19 @@ import { SignatureBrandService } from './signature-brand.service';
 export const signatureBatchInputSchema = z.object({
   signatureId: z.string().uuid(),
   templateId: z.enum(EMAIL_TEMPLATE_KEYS),
+  // Mêmes bornes qu'à l'import (MAX_BATCH_ROWS et longueurs de parseMembersCsv) :
+  // une entrée de tâche hors forme ne doit pas produire une archive démesurée.
   members: z
     .array(
       z.object({
-        fullName: z.string().min(1),
-        jobTitle: z.string(),
-        email: z.string(),
-        phone: z.string(),
+        fullName: z.string().min(1).max(80),
+        jobTitle: z.string().max(80),
+        email: z.string().max(120),
+        phone: z.string().max(30),
       }),
     )
-    .min(1),
+    .min(1)
+    .max(500),
 });
 export type SignatureBatchInput = z.infer<typeof signatureBatchInputSchema>;
 

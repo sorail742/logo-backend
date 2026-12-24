@@ -2,7 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { WorkspaceRole } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { SessionService } from '../auth/session.service';
-import { toUserDto, USER_SELECT } from './user.presenter';
+import { toExportDto, toProfileWorkspaceDto, toUserDto, USER_SELECT } from './user.presenter';
 import type { UpdateMeDto } from './users.controller';
 
 @Injectable()
@@ -24,7 +24,7 @@ export class UsersService {
         workspace: { select: { id: true, name: true, slug: true, kind: true } },
       },
     });
-    return { ...toUserDto(user), workspaces };
+    return { ...toUserDto(user), workspaces: workspaces.map(toProfileWorkspaceDto) };
   }
 
   async update(userId: string, dto: UpdateMeDto) {
@@ -68,12 +68,32 @@ export class UsersService {
       select: {
         ...USER_SELECT,
         totpSecret: false,
-        memberships: { include: { workspace: { select: { id: true, name: true } } } },
-        comments: true,
-        notifications: true,
+        memberships: {
+          select: {
+            role: true,
+            createdAt: true,
+            workspace: { select: { id: true, name: true } },
+          },
+        },
+        comments: {
+          select: {
+            id: true,
+            projectId: true,
+            targetType: true,
+            targetId: true,
+            body: true,
+            anchor: true,
+            parentId: true,
+            resolvedAt: true,
+            createdAt: true,
+          },
+        },
+        notifications: {
+          select: { id: true, type: true, payload: true, readAt: true, createdAt: true },
+        },
         oauthAccounts: { select: { provider: true } },
       },
     });
-    return { exportedAt: new Date().toISOString(), user };
+    return toExportDto(user, new Date().toISOString());
   }
 }

@@ -27,6 +27,18 @@ import { CreditsService } from '../credits/credits.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { GenerationRunnerService } from './generation-runner.service';
 import { JobEventsService } from './job-events.service';
+import {
+  toImageDetailDto,
+  toJobAcceptedDto,
+  toImageStatsDto,
+  toJobDto,
+  toRecentImageJobDto,
+  toRecentPromptDto,
+  toImageDeletedDto,
+  toImageFavoriteDto,
+  toImageTitleDto,
+  toJobCanceledDto,
+} from './jobs.presenter';
 
 export interface EnqueueParams {
   workspaceId: string;
@@ -72,7 +84,7 @@ export class JobsService implements OnModuleInit {
         throw new ConflictException('Requête identique déjà en cours de traitement');
       }
       const job = await this.prisma.generationJob.findUnique({ where: { id: existing } });
-      if (job) return { jobId: job.id, costCredits: job.costCredits };
+      if (job) return toJobAcceptedDto({ jobId: job.id, costCredits: job.costCredits });
     }
 
     try {
@@ -121,7 +133,7 @@ export class JobsService implements OnModuleInit {
           creditBalance,
         );
       }
-      return { jobId: job.id, costCredits: job.costCredits };
+      return toJobAcceptedDto({ jobId: job.id, costCredits: job.costCredits });
     } catch (err) {
       await this.redis.del(redisKey);
       throw err;
@@ -253,10 +265,10 @@ export class JobsService implements OnModuleInit {
         finishedAt: true,
       },
     });
-    return {
-      ...job,
-      result: canDownload ? await this.publicResult(job.result) : withoutFiles(job.result),
-    };
+    return toJobDto(
+      job,
+      canDownload ? await this.publicResult(job.result) : withoutFiles(job.result),
+    );
   }
 
   /**
@@ -267,9 +279,27 @@ export class JobsService implements OnModuleInit {
     if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
     const record = result as Record<string, Prisma.JsonValue>;
     if (Array.isArray(record.images)) {
+      // Résultat relu en base : une entrée hors forme (nulle, identifiant ou
+      // clé absents, dimensions absurdes) est sautée et signalée expirée,
+      // jamais une erreur qui masque tout le lot. Un lot fait 4 images au
+      // plus ; borne large pour les anciens lots.
+      const entries = record.images.slice(0, 16).map((entry) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+        const { assetId, storageKey, width, height } = entry as Record<string, unknown>;
+        if (
+          typeof assetId !== 'string' || !assetId || assetId.length > 128 ||
+          typeof storageKey !== 'string' || !storageKey || storageKey.length > 512
+        ) return null;
+        const dimension = (value: unknown) =>
+          Number.isInteger(value) && (value as number) > 0 && (value as number) <= 8192
+            ? (value as number)
+            : 0;
+        return { assetId, storageKey, width: dimension(width), height: dimension(height) };
+      });
       const images = await Promise.all(
-        (record.images as { assetId: string; storageKey: string; width: number; height: number }[]).map(
-          async ({ assetId, storageKey, width, height }, index) => {
+        entries.map(async (entry, index) => {
+            if (!entry) return null;
+            const { assetId, storageKey, width, height } = entry;
             const asset = await this.prisma.asset.findUnique({
               where: { id: assetId },
               select: { name: true, tags: true, sizeBytes: true, mimeType: true },
@@ -305,10 +335,13 @@ export class JobsService implements OnModuleInit {
               // nommer le téléchargement avec la bonne extension.
               mimeType: sanitizeMimeType(asset.mimeType),
             };
-          },
-        ),
+        }),
       );
-      return { ...record, images: images.filter((i) => i !== null), expired: images.some((i) => !i) };
+      return {
+        ...record,
+        images: images.filter((i) => i !== null),
+        expired: record.images.length > entries.length || images.some((i) => !i),
+      };
     }
     const { storageKey, assetId, ...rest } = record;
     if (typeof storageKey !== 'string' || typeof assetId !== 'string') return result;
@@ -1282,7 +1315,7 @@ export class JobsService implements OnModuleInit {
             })
             .slice(0, take)
         : scanned;
-    return Promise.all(
+    const lots = await Promise.all(
       jobs.map(async (job) => {
         const input = job.input as { prompt?: unknown; style?: unknown; aspect?: unknown; palette?: unknown } | null;
         const result = canDownload
@@ -1314,6 +1347,7 @@ export class JobsService implements OnModuleInit {
         };
       }),
     );
+    return lots.map(toRecentImageJobDto);
   }
 
   /**
@@ -1360,7 +1394,7 @@ export class JobsService implements OnModuleInit {
         count: 1,
       });
     }
-    return [...seen.values()].slice(0, take);
+    return [...seen.values()].slice(0, take).map(toRecentPromptDto);
   }
 
   /**
@@ -1669,7 +1703,7 @@ export class JobsService implements OnModuleInit {
     const firstAt = last._min.createdAt;
     const firstGenerationAt =
       firstAt instanceof Date && Number.isFinite(firstAt.getTime()) ? firstAt.toISOString() : null;
-    return {
+    return toImageStatsDto({
       generations,
       freeGenerations,
       paidGenerations,
@@ -1699,7 +1733,7 @@ export class JobsService implements OnModuleInit {
             ? (dailyCounts[i] as number)
             : 0,
       })),
-    };
+    });
   }
 
   /**
@@ -1720,13 +1754,13 @@ export class JobsService implements OnModuleInit {
     });
     if (canceled) {
       await this.events.publish({ jobId, status: JobStatus.CANCELED });
-      return { id: jobId, status: JobStatus.CANCELED };
+      return toJobCanceledDto({ id: jobId, status: JobStatus.CANCELED });
     }
     const job = await this.prisma.generationJob.findUniqueOrThrow({
       where: { id: jobId },
       select: { status: true },
     });
-    if (job.status === JobStatus.CANCELED) return { id: jobId, status: job.status };
+    if (job.status === JobStatus.CANCELED) return toJobCanceledDto({ id: jobId, status: job.status });
     throw new ConflictException(
       job.status === JobStatus.RUNNING
         ? 'La génération est déjà en cours, elle ne peut plus être annulée'
@@ -1745,7 +1779,8 @@ export class JobsService implements OnModuleInit {
   async imageContent(projectId: string, assetId: string, { canDownload }: { canDownload: boolean }) {
     if (!canDownload) throw new ForbiddenException('Téléchargement non autorisé');
     const asset = await this.findProjectImage(projectId, assetId);
-    const data = await this.storage.get(asset.storageKey);
+    // Image générée : même plafond que la lecture blob côté navigateur (32 Mio).
+    const data = await this.storage.get(asset.storageKey, 32 * 1024 * 1024);
     // Jamais de fichier vide annoncé comme téléchargé, ni de type arbitraire
     // venu de la base : seuls les formats réellement générés sortent, alignés
     // sur l'extension du nom de fichier.
@@ -1877,7 +1912,7 @@ export class JobsService implements OnModuleInit {
         : null;
     const durationMs =
       rawDuration !== null && rawDuration >= 0 && rawDuration <= 3_600_000 ? rawDuration : null;
-    return {
+    return toImageDetailDto({
       id: assetId,
       url,
       downloadUrl,
@@ -1903,7 +1938,7 @@ export class JobsService implements OnModuleInit {
       batch,
       costCredits,
       durationMs,
-    };
+    });
   }
 
   /**
@@ -1961,7 +1996,7 @@ export class JobsService implements OnModuleInit {
     } catch (error) {
       this.logger.warn(`Objet de stockage non supprimé pour l'image ${assetId} : ${String(error)}`);
     }
-    return { id: assetId, deleted: true };
+    return toImageDeletedDto({ id: assetId, deleted: true });
   }
 
   /**
@@ -1982,7 +2017,7 @@ export class JobsService implements OnModuleInit {
     if (tags.length !== asset.tags.length) {
       await this.prisma.asset.update({ where: { id: assetId }, data: { tags } });
     }
-    return { id: assetId, favorite };
+    return toImageFavoriteDto({ id: assetId, favorite });
   }
 
   /**
@@ -2002,7 +2037,7 @@ export class JobsService implements OnModuleInit {
     if (tags.join('\n') !== asset.tags.join('\n')) {
       await this.prisma.asset.update({ where: { id: assetId }, data: { tags } });
     }
-    return { id: assetId, title };
+    return toImageTitleDto({ id: assetId, title });
   }
 
   /** Asset seulement s'il est une image générée de ce projet, sinon 404 sans détail. */

@@ -75,6 +75,102 @@ interface Range {
   max?: number;
 }
 
+// ─── Relecture validée (contenu d'élément et préréglage relus en base) ───
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const boundedNumber = (value: unknown, min: number, max: number) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+    ? value
+    : undefined;
+const boundedText = (value: unknown, max: number) =>
+  typeof value === 'string' && value.length <= max ? value : undefined;
+
+/**
+ * Contenu d'élément relu en base : seuls les champs lus par les contrôles
+ * sortent, bornés. Une couleur hors forme est écartée (elle plantait le
+ * contraste), un trait présent mais illisible reste signalé (NaN), une
+ * largeur d'image illisible vaut 0 (résolution insuffisante signalée).
+ */
+export function parseElementContent(raw: unknown): ElementContent {
+  if (!isRecord(raw)) return {};
+  const content: ElementContent = {};
+  const text = boundedText(raw.text, 200);
+  if (text !== undefined) content.text = text;
+  if (Array.isArray(raw.colors)) {
+    content.colors = raw.colors
+      .slice(0, 16)
+      .filter((c): c is string => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c.trim()));
+  }
+  if (raw.strokeMm !== undefined) content.strokeMm = boundedNumber(raw.strokeMm, 0, 1000) ?? NaN;
+  const style = boundedText(raw.style, 40);
+  if (style) content.style = style;
+  if (typeof raw.gradient === 'boolean') content.gradient = raw.gradient;
+  if (raw.pixelWidth !== undefined)
+    content.pixelWidth = boundedNumber(raw.pixelWidth, 0, 100_000) ?? 0;
+  if (raw.source === 'library' || raw.source === 'brand-kit' || raw.source === 'upload')
+    content.source = raw.source;
+  if (typeof raw.rightsAttested === 'boolean') content.rightsAttested = raw.rightsAttested;
+  return content;
+}
+
+const parseRange = (raw: unknown): Range | undefined => {
+  if (!isRecord(raw)) return undefined;
+  const range: Range = {};
+  const min = boundedNumber(raw.min, 0, 1000);
+  const max = boundedNumber(raw.max, 0, 1000);
+  if (min !== undefined) range.min = min;
+  if (max !== undefined) range.max = max;
+  return range.min === undefined && range.max === undefined ? undefined : range;
+};
+
+/**
+ * Préréglage relu en base : un champ hors forme est écarté plutôt que de
+ * fausser les contrôles (liste de numéros en chaîne cherchée en sous-chaîne,
+ * borne textuelle comparée en silence…). Rien d'autre ne sort.
+ */
+export function parsePresetRules(raw: unknown): PresetRules | null {
+  if (!isRecord(raw)) return null;
+  const rules: PresetRules = {};
+  if (typeof raw.blocking === 'boolean') rules.blocking = raw.blocking;
+  if (isRecord(raw.numbers)) {
+    const n = raw.numbers;
+    const numbers: NonNullable<PresetRules['numbers']> = {};
+    for (const key of ['back', 'front', 'shorts', 'stroke'] as const) {
+      const range = parseRange(n[key]);
+      if (range) numbers[key] = range;
+    }
+    const maxColors = boundedNumber(n.maxColors, 0, 16);
+    if (maxColors !== undefined && Number.isInteger(maxColors)) numbers.maxColors = maxColors;
+    if (Array.isArray(n.allowed)) {
+      numbers.allowed = n.allowed
+        .slice(0, 200)
+        .filter((v): v is string => typeof v === 'string' && /^\d{1,3}$/.test(v));
+    }
+    const min = boundedNumber(n.min, 0, 999);
+    const max = boundedNumber(n.max, 0, 999);
+    if (min !== undefined && Number.isInteger(min)) numbers.min = min;
+    if (max !== undefined && Number.isInteger(max)) numbers.max = max;
+    if (Object.keys(numbers).length) rules.numbers = numbers;
+  }
+  if (isRecord(raw.names)) {
+    const names: NonNullable<PresetRules['names']> = {};
+    const height = parseRange(raw.names.height);
+    if (height) names.height = height;
+    const gap = boundedNumber(raw.names.minGapAboveNumberMm, 0, 1000);
+    if (gap !== undefined) names.minGapAboveNumberMm = gap;
+    if (Object.keys(names).length) rules.names = names;
+  }
+  const adsGap = boundedNumber(raw.adsGapFromNumbersMm, 0, 1000);
+  if (adsGap !== undefined) rules.adsGapFromNumbersMm = adsGap;
+  if (Array.isArray(raw.forbiddenStyles)) {
+    rules.forbiddenStyles = raw.forbiddenStyles
+      .slice(0, 32)
+      .filter((v): v is string => typeof v === 'string' && v.length >= 1 && v.length <= 40);
+  }
+  return rules;
+}
+
 export type Severity = 'error' | 'warning';
 
 export interface Issue {
@@ -268,15 +364,27 @@ export function checkDesign(input: CheckInput): Issue[] {
       }
     }
 
-    // Technique (§16.7, TEX-24, TEX-25)
+    // Technique (§16.7, TEX-24, TEX-25). Un profil ancien illisible (valeur
+    // négative, textuelle, démesurée) retombe sur le défaut au lieu de
+    // désactiver le contrôle ; un trait illisible est signalé, jamais ignoré.
+    const shopMin = input.minStrokeMm?.[input.technique];
     const minStroke =
-      input.minStrokeMm?.[input.technique] ?? DEFAULT_MIN_STROKE_MM[input.technique];
-    if (c.strokeMm !== undefined && c.strokeMm < minStroke) {
+      typeof shopMin === 'number' && Number.isFinite(shopMin) && shopMin >= 0.1 && shopMin <= 10
+        ? shopMin
+        : DEFAULT_MIN_STROKE_MM[input.technique];
+    if (
+      c.strokeMm !== undefined &&
+      !(typeof c.strokeMm === 'number' && Number.isFinite(c.strokeMm) && c.strokeMm >= minStroke)
+    ) {
+      const readable =
+        typeof c.strokeMm === 'number' && Number.isFinite(c.strokeMm) && c.strokeMm > 0;
       issues.push({
         ...ref,
         code: 'STROKE_TOO_THIN',
         severity: 'error',
-        message: `Trait de ${c.strokeMm} mm, minimum ${minStroke} mm pour cette technique`,
+        message: readable
+          ? `Trait de ${c.strokeMm} mm, minimum ${minStroke} mm pour cette technique`
+          : `Trait illisible, minimum ${minStroke} mm pour cette technique`,
       });
     }
     if (
@@ -586,25 +694,52 @@ export function parseRosterCsv(csv: string): { rows: RosterRow[]; errors: string
   );
   if (missing.length) return { rows: [], errors: [`Colonnes manquantes : ${missing.join(', ')}`] };
 
+  // Mêmes bornes que SaveRosterDto/RosterEntryDto : l'import CSV ne doit pas
+  // contourner les limites de l'enregistrement direct (lignes, quantité,
+  // longueurs) — une quantité démesurée faussait le récapitulatif de
+  // production et pouvait dépasser l'entier en base.
+  if (lines.length > 500) {
+    return {
+      rows: [],
+      errors: [`Effectif trop grand : 500 lignes maximum (${lines.length} reçues)`],
+    };
+  }
+  const clean = (v: string) => v.trim().replace(/\s+/g, ' ');
   const rows: RosterRow[] = [];
   const errors: string[] = [];
   lines.forEach((get, i) => {
     const quantity = get.quantite ? Number(get.quantite) : 1;
-    if (!get.nom) {
+    const playerName = clean(get.nom ?? '');
+    const displayName = clean(get.nom_imprime ?? '') || playerName.toUpperCase();
+    const size = clean(get.taille ?? '').toUpperCase();
+    const role = clean(get.poste ?? '') || null;
+    if (!playerName) {
       errors.push(`Ligne ${i + 2} : nom manquant`);
       return;
     }
-    if (!Number.isInteger(quantity) || quantity < 1) {
-      errors.push(`Ligne ${i + 2} : quantité invalide`);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
+      errors.push(`Ligne ${i + 2} : quantité invalide (1 à 1000)`);
+      return;
+    }
+    if (playerName.length > 120 || displayName.length > 40) {
+      errors.push(`Ligne ${i + 2} : nom trop long (120 caractères, 40 imprimés)`);
+      return;
+    }
+    if (size.length > 20 || (role !== null && role.length > 40)) {
+      errors.push(`Ligne ${i + 2} : taille ou poste trop long`);
+      return;
+    }
+    if (get.numero && !/^\d{1,3}$/.test(get.numero)) {
+      errors.push(`Ligne ${i + 2} : numéro invalide (1 à 3 chiffres)`);
       return;
     }
     rows.push({
-      playerName: get.nom,
-      displayName: get.nom_imprime || get.nom.toUpperCase(),
+      playerName,
+      displayName,
       number: get.numero || null,
-      size: (get.taille ?? '').toUpperCase(),
+      size,
       quantity,
-      role: get.poste || null,
+      role,
     });
   });
   return { rows, errors };

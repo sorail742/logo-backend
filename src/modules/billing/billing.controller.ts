@@ -1,11 +1,13 @@
 import { Controller, Get, Header, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { cursorArgs, CursorPaginationDto, toPage } from '../../common/dto/pagination.dto';
 import { Public, WorkspaceAccess } from '../../common/decorators';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { JobKind, JobStatus } from '@prisma/client';
 import { FREE_DAILY_QUOTAS } from '../../shared/credit-costs';
 import { activePlanCode } from './plan-features';
+import { toLedgerDto, toPlanDto, toSubscriptionDto } from './billing.presenter';
 
 /**
  * Offres et crédits (§8, §13.8). Le paiement (checkout, webhooks, factures) arrive en phase 6,
@@ -18,13 +20,17 @@ export class BillingController {
 
   @Public()
   @Get('plans')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  // Offres publiques identiques pour tous : cache court partagé, la page
+  // Tarifs et les moteurs lisent vite sans marteler la base.
+  @Header('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600')
   async plans() {
     const plans = await this.prisma.plan.findMany({
       where: { isActive: true },
       orderBy: { priceGnf: 'asc' },
     });
-    // BigInt n'est pas sérialisable en JSON : montants en chaîne.
-    return plans.map((p) => ({ ...p, priceGnf: p.priceGnf.toString() }));
+    // Montants en chaîne et droits bornés : rien d'autre ne sort (presenter).
+    return plans.map(toPlanDto);
   }
 
   @ApiBearerAuth()
@@ -65,11 +71,12 @@ export class BillingController {
         return [kind, { quota, used: count, remaining: Math.max(0, quota - count) }];
       }),
     );
+    const subscription = toSubscriptionDto(ws.subscription);
     return {
-      balance: ws.creditBalance,
+      balance: Number.isSafeInteger(ws.creditBalance) ? ws.creditBalance : 0,
       planCode: activePlanCode(ws.subscription),
-      renewsAt: ws.subscription?.currentPeriodEnd ?? null,
-      subscription: ws.subscription,
+      renewsAt: subscription?.currentPeriodEnd ?? null,
+      subscription,
       freeToday,
     };
   }
@@ -84,6 +91,6 @@ export class BillingController {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       ...cursorArgs(q),
     });
-    return toPage(rows, q.limit);
+    return toPage(rows.map(toLedgerDto), q.limit);
   }
 }

@@ -16,9 +16,18 @@ import type { LogoGenerationInput } from '../../shared/ai-schemas';
 import { CREDIT_COSTS } from '../../shared/credit-costs';
 import { workspacePlan } from '../billing/plan-features';
 import { JobsService } from '../jobs/jobs.service';
+import { toJobAcceptedDto } from '../jobs/jobs.presenter';
 import { ModerationService } from '../moderation/moderation.service';
 import type { LogoExportInput } from './logo-export.service';
-import { CURRENT_VERSION, logoSource, parseSpec, specToSvg, toLogoDto } from './logo-source';
+import { toLogoVariantsDto } from './logos.presenter';
+import {
+  CURRENT_VERSION,
+  logoSource,
+  parseSpec,
+  presentSpec,
+  specToSvg,
+  toLogoDto,
+} from './logo-source';
 import {
   ExportLogoDto,
   GenerateLogosDto,
@@ -35,6 +44,10 @@ interface Ctx {
 }
 
 const MAX_PNG_BYTES = 2_000_000;
+// Même borne que le front (prepareImage) : un PNG de 2 Mo peut annoncer des
+// dimensions énormes et faire décoder des centaines de mégapixels au rendu
+// palette/empreinte. Rejeté sur l'en-tête, avant tout décodage.
+const MAX_PNG_PIXELS = 64_000_000;
 const VERSION_FIELDS = {
   id: true,
   number: true,
@@ -124,8 +137,16 @@ export class LogosService {
       const base64 = dto.pngDataUrl!.slice('data:image/png;base64,'.length);
       const png = Buffer.from(base64, 'base64');
       const size = pngSize(png);
-      if (!size || png.length > MAX_PNG_BYTES) {
-        throw new UnprocessableEntityException('Image PNG invalide ou trop lourde (2 Mo au plus)');
+      if (
+        !size ||
+        !size.width ||
+        !size.height ||
+        png.length > MAX_PNG_BYTES ||
+        size.width * size.height > MAX_PNG_PIXELS
+      ) {
+        throw new UnprocessableEntityException(
+          'Image PNG invalide ou trop lourde (2 Mo et 64 mégapixels au plus)',
+        );
       }
       svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size.width} ${size.height}" width="${size.width}" height="${size.height}"><image width="${size.width}" height="${size.height}" href="data:image/png;base64,${png.toString('base64')}"/></svg>`;
     }
@@ -207,12 +228,15 @@ export class LogosService {
     return toLogoDto(logo);
   }
 
-  versions(logoId: string) {
-    return this.prisma.logoVersion.findMany({
+  async versions(logoId: string) {
+    const versions = await this.prisma.logoVersion.findMany({
       where: { logoId },
       select: VERSION_FIELDS,
       orderBy: { number: 'desc' },
     });
+    // Même règle que la liste : une spec corrompue est ramenée au défaut
+    // pour l'affichage, sans bloquer l'historique entier.
+    return versions.map((version) => ({ ...version, spec: presentSpec(version.spec) }));
   }
 
   /** Enregistre une édition (LOGO-10 à 13) : spec validée, SVG recomposé côté serveur. */
@@ -244,10 +268,10 @@ export class LogosService {
   /** Variantes automatiques (LOGO-20) : couleur, noir, blanc, icône seule, horizontale, verticale. */
   async variants(logoId: string, versionId?: string, transparent = false) {
     const { logo, version } = await this.version(logoId, versionId);
-    return {
+    return toLogoVariantsDto({
       versionId: version.id,
       variants: renderVariants(logoSource(logo, version), transparent),
-    };
+    });
   }
 
   /**
@@ -285,7 +309,7 @@ export class LogosService {
       idempotencyKey,
       actorId: ctx.actorId,
     });
-    return { ...job, restricted: input.restricted };
+    return toJobAcceptedDto({ ...job, restricted: input.restricted });
   }
 
   private async version(logoId: string, versionId?: string) {

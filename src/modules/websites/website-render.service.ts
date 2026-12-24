@@ -233,7 +233,8 @@ export class WebsiteRenderService {
   /** Fichier publié d'un site ; null s'il n'existe pas. */
   publishedFile(siteId: string, name: string): Promise<Buffer | null> {
     if (!SITE_FILE.test(name)) return Promise.resolve(null);
-    return this.storage.get(`sites/${siteId}/${name}`).catch(() => null);
+    // Images générées par la plateforme (partage, icônes, mises en situation).
+    return this.storage.get(`sites/${siteId}/${name}`, 16 * 1024 * 1024).catch(() => null);
   }
 
   /** Clés de stockage d'un site (fichiers publiés, export), pour la suppression. */
@@ -290,7 +291,8 @@ export class WebsiteRenderService {
         .filter((m) => mediaPath.has(m.id))
         .map(async (m) => ({
           path: mediaPath.get(m.id)!,
-          data: await this.storage.get(m.storageKey),
+          // Même plafond qu'au téléversement d'un média de site (4 Mio).
+          data: await this.storage.get(m.storageKey, 4 * 1024 * 1024),
         })),
     );
     entries.push(...fontFiles, ...mediaFiles, { path: 'LISEZ-MOI.txt', data: readme(brand.name) });
