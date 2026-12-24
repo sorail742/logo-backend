@@ -1,18 +1,22 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import opentype from 'opentype.js';
 
-// Bibliothèque interne de polices (§5.5) : fichiers WOFF sous licence OFL versionnés dans
-// assets/fonts (scripts/fetch-fonts.mjs). Le texte des logos est converti en tracés à partir
-// de ces fichiers : l'export s'affiche sans la police installée.
+// Bibliothèque interne de polices (§5.5), licence OFL. Le manifeste vit dans assets/fonts ;
+// les fichiers WOFF viennent des paquets npm @fontsource déclarés en dépendances (résolus
+// depuis node_modules, aucun binaire à versionner), avec repli sur assets/fonts pour les
+// familles historiques déjà présentes dans le dépôt. Le texte des logos est converti en
+// tracés à partir de ces fichiers : l'export s'affiche sans la police installée.
 
-export type FontCategory = 'sans' | 'serif' | 'display' | 'script';
+export type FontCategory = 'sans' | 'serif' | 'display' | 'condensed' | 'script' | 'mono';
 
 export interface LibraryFont {
   id: string;
   name: string;
   category: FontCategory;
   license: 'OFL';
+  /** Paquet source, ex. @fontsource/montserrat@5.3.0. */
+  source: string;
   weights: number[];
   /** Hauteurs au-dessus et au-dessous de la ligne de base, en em (lignes de texte du Studio). */
   ascent: number;
@@ -31,6 +35,29 @@ export const FONTS: LibraryFont[] = JSON.parse(
 ) as LibraryFont[];
 
 const byId = new Map(FONTS.map((f) => [f.id, f]));
+
+/** Paquet @fontsource propriétaire de chaque fichier du manifeste. */
+const packageByFile = new Map<string, string>();
+for (const font of FONTS) {
+  const pkg = /^@fontsource\/([a-z0-9-]+)@/.exec(font.source)?.[1];
+  if (!pkg) continue;
+  for (const files of Object.values(font.files)) {
+    for (const file of files) packageByFile.set(file, pkg);
+  }
+}
+
+/**
+ * Chemin réel d'un fichier du manifeste : d'abord le paquet @fontsource installé
+ * (node_modules, présent en production car dépendance directe), sinon assets/fonts.
+ */
+export function fontFilePath(file: string): string {
+  const pkg = packageByFile.get(file);
+  if (pkg) {
+    const installed = join(__dirname, '..', '..', 'node_modules', '@fontsource', pkg, 'files', file);
+    if (existsSync(installed)) return installed;
+  }
+  return join(FONTS_DIR, file);
+}
 const loaded = new Map<string, opentype.Font>();
 
 export function getFont(id: string): LibraryFont {
@@ -53,7 +80,7 @@ export function closestWeight(id: string, weight: number) {
 function load(file: string) {
   let font = loaded.get(file);
   if (!font) {
-    font = opentype.loadSync(join(FONTS_DIR, file));
+    font = opentype.loadSync(fontFilePath(file));
     loaded.set(file, font);
   }
   return font;

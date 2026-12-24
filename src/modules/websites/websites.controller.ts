@@ -18,10 +18,9 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { AuthUser, WorkspaceContext } from '../../common/auth-user';
 import { CurrentUser, CurrentWorkspace, Public, WorkspaceAccess } from '../../common/decorators';
-import { FONTS_DIR } from '../../render/fonts';
+import { fontFilePath } from '../../render/fonts';
 import { AuditService } from '../audit/audit.service';
 import { projectEvent } from '../projects/project-activity';
 import { siteFontFile, type FontSubset } from './website-render.service';
@@ -222,7 +221,7 @@ export class PublicWebsiteController {
         ? siteFontFile(font, weight, subset as FontSubset)
         : null;
     if (!file) throw new NotFoundException('Police introuvable');
-    const data = await readFile(join(FONTS_DIR, file));
+    const data = await readFile(fontFilePath(file));
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Access-Control-Allow-Origin', '*');

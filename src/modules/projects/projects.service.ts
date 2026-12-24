@@ -146,7 +146,8 @@ export class ProjectsService {
       where: { entityType: 'Project', entityId: projectId },
       include: { actor: { select: { fullName: true } } },
       orderBy: { createdAt: 'desc' },
-      take: 50,
+      // Aperçu projet : les 12 derniers événements suffisent, lecture bornée.
+      take: 12,
     });
     return rows.map((row) =>
       toActivityDto({

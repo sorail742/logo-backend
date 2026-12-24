@@ -51,4 +51,37 @@ describe('espace, membre et invitation relus', () => {
     } as never);
     expect(ws).toMatchObject({ name: 'Projekta', kind: 'ORGANIZATION', creditBalance: 42, role: 'OWNER', planCode: 'FREE', renewsAt: null });
   });
+
+  it('dit les places réelles : membres comptés et plafond de l’offre en vigueur', () => {
+    const base = {
+      id: 'w1', name: 'Projekta', slug: 'projekta', kind: 'ORGANIZATION',
+      creditBalance: 0, viewerDownloads: false, members: [{ role: 'OWNER' }],
+      _count: { members: 3 },
+    };
+    // Abonnement payé jusqu’à échéance (statut non ACTIVE) : son plafond compte.
+    const paid = toWorkspaceDto({
+      ...base,
+      subscription: {
+        status: 'CANCELED', currentPeriodEnd: new Date(Date.now() + 86400000),
+        plan: { code: 'PRO', maxMembers: 5 },
+      },
+    } as never, undefined, 1);
+    expect(paid).toMatchObject({ memberCount: 3, maxMembers: 5, planCode: 'PRO' });
+
+    // Sans abonnement actif : plafond gratuit lu en base, inconnu = null.
+    const free = toWorkspaceDto({ ...base, subscription: null } as never, undefined, 1);
+    expect(free).toMatchObject({ memberCount: 3, maxMembers: 1 });
+    const unknown = toWorkspaceDto({ ...base, subscription: null } as never);
+    expect(unknown.maxMembers).toBeNull();
+
+    // Compteurs corrompus bornés, jamais affichés tels quels.
+    const corrupt = toWorkspaceDto({
+      ...base, _count: { members: -2 },
+      subscription: {
+        status: 'ACTIVE', currentPeriodEnd: new Date(Date.now() + 86400000),
+        plan: { code: 'PRO', maxMembers: 'beaucoup' },
+      },
+    } as never, undefined, 1);
+    expect(corrupt).toMatchObject({ memberCount: 0, maxMembers: null });
+  });
 });

@@ -22,3 +22,15 @@ describe('corbeille des projets', () => {
     expect(args.orderBy).toEqual([{ updatedAt: 'desc' }, { id: 'desc' }]);
   });
 });
+
+describe('activité du projet', () => {
+  it('borne la lecture aux 12 derniers événements du projet', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const service = new ProjectsService({ auditLog: { findMany } } as never, {} as never);
+    await service.activity('p1');
+    const args = findMany.mock.calls[0][0];
+    expect(args.where).toEqual({ entityType: 'Project', entityId: 'p1' });
+    expect(args.orderBy).toEqual({ createdAt: 'desc' });
+    expect(args.take).toBe(12);
+  });
+});

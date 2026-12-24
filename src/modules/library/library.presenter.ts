@@ -17,7 +17,7 @@ type Row = Record<string, unknown>;
 const asRow = (value: unknown): Row =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : {};
 
-const FONT_CATEGORIES = ['sans', 'serif', 'display', 'script'] as const;
+const FONT_CATEGORIES = ['sans', 'serif', 'display', 'condensed', 'script', 'mono'] as const;
 const TEMPLATE_KINDS = ['EMAIL_SIGNATURE', 'STAMP', 'BRAND_GUIDE'] as const;
 /** Un modèle réel tient en quelques réglages (layout, shape) : très loin de 10 Ko. */
 const MAX_TEMPLATE_CONTENT_BYTES = 10_000;

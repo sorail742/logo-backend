@@ -12,6 +12,7 @@ import { cleanPublicToken, randomToken, sha256 } from '../../common/utils/crypto
 import { uniqueSlug } from '../../common/utils/slug.util';
 import { AuditService } from '../audit/audit.service';
 import { MailService } from '../mail/mail.service';
+import { isSubscriptionActive } from '../billing/plan-features';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   LINK_INVITATION_EMAIL,
@@ -44,17 +45,31 @@ export class WorkspacesService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(userId: string) {
-    const rows = await this.prisma.workspace.findMany({
-      where: { members: { some: { userId } }, deletedAt: null },
-      select: {
-        ...workspaceSelect(userId),
-        _count: { select: { projects: { where: { deletedAt: null } } } },
-      },
-      orderBy: { createdAt: 'asc' },
+  /** Plafond de membres de l'offre gratuite, lu en base (jamais deviné). */
+  private async freeMaxMembers() {
+    const free = await this.prisma.plan.findUnique({
+      where: { code: 'FREE' },
+      select: { maxMembers: true },
     });
+    return free?.maxMembers ?? null;
+  }
+
+  async list(userId: string) {
+    const [rows, freeMax] = await Promise.all([
+      this.prisma.workspace.findMany({
+        where: { members: { some: { userId } }, deletedAt: null },
+        select: {
+          ...workspaceSelect(userId),
+          _count: {
+            select: { projects: { where: { deletedAt: null } }, members: true },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.freeMaxMembers(),
+    ]);
     return rows.map(({ _count, ...ws }) => ({
-      ...toWorkspaceDto(ws),
+      ...toWorkspaceDto({ ...ws, _count: { members: _count.members } }, undefined, freeMax),
       projectCount: _count.projects,
     }));
   }
@@ -69,7 +84,7 @@ export class WorkspacesService {
       },
       select: workspaceSelect(userId),
     });
-    return toWorkspaceDto(ws);
+    return toWorkspaceDto(ws, undefined, await this.freeMaxMembers());
   }
 
   /** Espace vu par un membre (type Workspace du front) ; rôle null pour le support ou un admin. */
@@ -78,7 +93,7 @@ export class WorkspacesService {
       where: { id: workspaceId },
       select: workspaceSelect(userId),
     });
-    return toWorkspaceDto(ws, role);
+    return toWorkspaceDto(ws, role, await this.freeMaxMembers());
   }
 
   async update(workspaceId: string, userId: string, dto: UpdateWorkspaceDto) {
@@ -94,7 +109,7 @@ export class WorkspacesService {
       entityId: workspaceId,
       after: dto,
     });
-    return toWorkspaceDto(ws);
+    return toWorkspaceDto(ws, undefined, await this.freeMaxMembers());
   }
 
   /**
@@ -275,7 +290,7 @@ export class WorkspacesService {
       where: { id: workspaceId },
       select: workspaceSelect(userId),
     });
-    return toWorkspaceDto(ws);
+    return toWorkspaceDto(ws, undefined, await this.freeMaxMembers());
   }
 
   // ─── Règles ───
@@ -301,10 +316,11 @@ export class WorkspacesService {
       where: { workspaceId },
       include: { plan: true },
     });
-    const plan =
-      sub?.status === 'ACTIVE'
-        ? sub.plan
-        : await this.prisma.plan.findUnique({ where: { code: 'FREE' } });
+    // Même définition d'offre en vigueur que l'affichage : un abonnement payé
+    // jusqu'à son échéance garde ses places, pas seulement le statut ACTIVE.
+    const plan = isSubscriptionActive(sub)
+      ? sub.plan
+      : await this.prisma.plan.findUnique({ where: { code: 'FREE' } });
     const max = plan?.maxMembers ?? 1;
     const count = await this.prisma.membership.count({ where: { workspaceId } });
     if (count >= max) {
