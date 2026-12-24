@@ -50,6 +50,8 @@ export class WebsitesController {
   }
 
   @Post('projects/:pid/website')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   async create(@Param('pid', ParseUUIDPipe) pid: string, @CurrentUser() user: AuthUser) {
     const site = await this.websites.create(pid);
@@ -58,12 +60,16 @@ export class WebsitesController {
   }
 
   @Patch('websites/:webid')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   update(@Param('webid', ParseUUIDPipe) webid: string, @Body() dto: UpdateWebsiteDto) {
     return this.websites.update(webid, dto);
   }
 
   @Post('websites/:webid/publish')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.OK)
   async publish(
@@ -77,6 +83,8 @@ export class WebsitesController {
   }
 
   @Post('websites/:webid/unpublish')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.OK)
   async unpublish(
@@ -92,6 +100,8 @@ export class WebsitesController {
   }
 
   @Delete('websites/:webid')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('OWNER')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
@@ -111,12 +121,16 @@ export class WebsitesController {
   }
 
   @Post('websites/:webid/media')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   addMedia(@Param('webid', ParseUUIDPipe) webid: string, @Body() dto: AddWebsiteMediaDto) {
     return this.websites.addMedia(webid, dto);
   }
 
   @Delete('websites/:webid/media/:mid')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   removeMedia(
     @Param('webid', ParseUUIDPipe) webid: string,
@@ -133,6 +147,8 @@ export class WebsitesController {
   }
 
   @Patch('websites/:webid/messages/:msgid')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   markMessage(
     @Param('webid', ParseUUIDPipe) webid: string,
@@ -143,6 +159,8 @@ export class WebsitesController {
   }
 
   @Delete('websites/:webid/messages/:msgid')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.NO_CONTENT)
   async removeMessage(
@@ -153,6 +171,8 @@ export class WebsitesController {
   }
 
   @Post('websites/:webid/export')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR', { download: true })
   @HttpCode(HttpStatus.OK)
   async export(

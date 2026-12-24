@@ -40,6 +40,8 @@ export class BrandKitsController {
   }
 
   @Post('projects/:pid/brand-kits')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   async create(
     @Param('pid', ParseUUIDPipe) pid: string,
@@ -63,6 +65,8 @@ export class BrandKitsController {
   }
 
   @Post('brand-kits/:kid/restore')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   async restore(
     @Param('kid', ParseUUIDPipe) kid: string,
@@ -80,6 +84,8 @@ export class BrandKitsController {
   }
 
   @Post('brand-kits/:kid/guide')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiHeader({ name: 'Idempotency-Key', required: true })
@@ -101,6 +107,8 @@ export class BrandKitsController {
   }
 
   @Post('brand-kits/:kid/zip')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR', { download: true })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiHeader({ name: 'Idempotency-Key', required: false, description: 'Générée si absente' })
@@ -123,6 +131,8 @@ export class BrandKitsController {
   }
 
   @Post('brand-kits/:kid/share')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.OK)
   async share(

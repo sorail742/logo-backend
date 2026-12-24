@@ -32,3 +32,29 @@ describe('NamesController.publicTry', () => {
     expect(ttl).toBe(60_000);
   });
 });
+
+describe('NamesController actions sur un nom', () => {
+  const bornes = [
+    ['update', 60],
+    ['checks', 20],
+    ['vote', 60],
+    ['choose', 20],
+  ] as const;
+
+  it.each(bornes)('%s est borné à %i par minute', (methode, limite) => {
+    const handler = NamesController.prototype[methode];
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(limite);
+    expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
+  });
+
+  it.each(bornes)('%s répond en privé, jamais en cache partagé', (methode) => {
+    const headers = Reflect.getMetadata(
+      '__headers__',
+      NamesController.prototype[methode],
+    ) as { name: string; value: string }[] | undefined;
+    expect(headers).toContainEqual({
+      name: 'Cache-Control',
+      value: 'private, no-store',
+    });
+  });
+});

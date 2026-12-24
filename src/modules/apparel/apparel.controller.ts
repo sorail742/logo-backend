@@ -65,6 +65,8 @@ export class ApparelController {
   }
 
   @Post('projects/:pid/apparel-designs')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   create(@Param('pid', ParseUUIDPipe) pid: string, @Body() dto: CreateApparelDesignDto) {
     return this.apparel.createDesign(pid, dto);
@@ -85,12 +87,16 @@ export class ApparelController {
   }
 
   @Patch('apparel-designs/:did')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   update(@Param('did', ParseUUIDPipe) did: string, @Body() dto: UpdateApparelDesignDto) {
     return this.apparel.updateDesign(did, dto);
   }
 
   @Delete('apparel-designs/:did')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@Param('did', ParseUUIDPipe) did: string) {
@@ -98,12 +104,16 @@ export class ApparelController {
   }
 
   @Put('apparel-designs/:did/elements')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   saveElements(@Param('did', ParseUUIDPipe) did: string, @Body() dto: SaveElementsDto) {
     return this.apparel.saveElements(did, dto.elements);
   }
 
   @Post('apparel-designs/:did/check')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.OK)
   check(
@@ -115,6 +125,8 @@ export class ApparelController {
   }
 
   @Post('apparel-designs/:did/roster/import')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.OK)
   importRoster(@Param('did', ParseUUIDPipe) did: string, @Body() dto: RosterImportDto) {
@@ -129,12 +141,16 @@ export class ApparelController {
   }
 
   @Put('apparel-designs/:did/roster')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   saveRoster(@Param('did', ParseUUIDPipe) did: string, @Body() dto: SaveRosterDto) {
     return this.apparel.saveRoster(did, dto.name, dto.entries);
   }
 
   @Post('apparel-designs/:did/proof')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('EDITOR')
   @HttpCode(HttpStatus.OK)
   proof(@Param('did', ParseUUIDPipe) did: string, @Body() dto: ProofDto) {
@@ -149,12 +165,16 @@ export class ApparelController {
   }
 
   @Post('workspaces/:wid/print-shops')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('OWNER')
   createPrintShop(@Param('wid', ParseUUIDPipe) wid: string, @Body() dto: PrintShopDto) {
     return this.apparel.createPrintShop(wid, dto);
   }
 
   @Patch('workspaces/:wid/print-shops/:id')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('OWNER')
   updatePrintShop(
     @Param('wid', ParseUUIDPipe) wid: string,

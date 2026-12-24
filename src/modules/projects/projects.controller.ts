@@ -124,6 +124,8 @@ export class ProjectsController {
   }
 
   @Put('projects/:pid/brief')
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @WorkspaceAccess('EDITOR')
   async brief(
     @Param('pid', ParseUUIDPipe) pid: string,
