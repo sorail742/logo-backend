@@ -11,6 +11,7 @@ import type {
   SvgElement,
   TextElement,
 } from './design-doc';
+import { listMarkerGlyph } from './design-doc';
 import { closestWeight, getFont, shapeText, type TextStyle } from './fonts';
 import { adjustFilter, effectsFilter, isNeutral, photoPlacement, vignetteGradient } from './photo';
 import { escapeXml } from './svg';
@@ -295,43 +296,80 @@ function renderText(el: TextElement, pid: string, defs: string[], ctx: DynamicTe
     );
   }
 
-  if (el.curve) {
-    // Chaque glyphe est posé sur l'arc, tangent au cercle.
-    const { bend, radius, sagitta } = curveGeometry(el);
-    // Angle de chaque glyphe depuis le sommet de l'arc, texte centré sur l'arc.
-    const shaped = shapeText(textLines(el, ctx).join(' '), style);
-    const cx = el.width / 2;
-    const glyphs = shaped
-      .glyphs()
-      .filter((g) => g.d)
-      .map((g) => {
-        const phi = (g.x - shaped.width / 2) / radius;
-        const deg = (phi * 180) / Math.PI;
-        if (bend > 0) {
-          // Arc bombé vers le haut : centre sous le sommet, glyphes à l'extérieur.
-          const cy = baseline + radius;
-          const x = cx + radius * Math.sin(phi);
-          const y = cy - radius * Math.cos(phi);
-          return `<path transform="translate(${n(x)} ${n(y)}) rotate(${n(deg)})" d="${g.d}"/>`;
-        }
-        // Arc en creux : centre au-dessus, glyphes à l'intérieur.
-        const cy = baseline + sagitta - radius;
-        const x = cx + radius * Math.sin(phi);
-        const y = cy + radius * Math.cos(phi);
-        return `<path transform="translate(${n(x)} ${n(y)}) rotate(${n(-deg)})" d="${g.d}"/>`;
-      });
-    parts.push(`<g fill="${fill}"${stroke}>${glyphs.join('')}</g>`);
-    return parts.join('');
-  }
+  const lines = textLines(el, ctx).map((line, i) =>
+    el.listMarker && line.trim() ? `${listMarkerGlyph(el.listMarker, i)}  ${line}` : line,
+  );
+  const contentHeight = el.curve ? box + curveGeometry(el).sagitta : lines.length * box;
+  const slack = Math.max(0, el.height - contentHeight);
+  const dy = el.verticalAlign === 'middle' ? slack / 2 : el.verticalAlign === 'bottom' ? slack : 0;
 
-  const { anchor, x } = textAnchor(el);
-  const paths = textLines(el, ctx)
-    .map((line, i) => shapeText(line, style).toPath(x, i * box + baseline, anchor))
-    .filter(Boolean)
-    .map((d) => `<path d="${d}"/>`)
-    .join('');
-  parts.push(`<g fill="${fill}"${stroke}>${paths}</g>`);
-  return parts.join('');
+  const body = (paint: string) => {
+    if (el.curve) {
+      // Chaque glyphe est posé sur l'arc, tangent au cercle.
+      const { bend, radius, sagitta } = curveGeometry(el);
+      const shaped = shapeText(lines.join(' '), style);
+      const cx = el.width / 2;
+      const glyphs = shaped
+        .glyphs()
+        .filter((g) => g.d)
+        .map((g) => {
+          const phi = (g.x - shaped.width / 2) / radius;
+          const deg = (phi * 180) / Math.PI;
+          if (bend > 0) {
+            const cy = baseline + radius;
+            const x = cx + radius * Math.sin(phi);
+            const y = cy - radius * Math.cos(phi);
+            return `<path transform="translate(${n(x)} ${n(y)}) rotate(${n(deg)})" d="${g.d}"/>`;
+          }
+          const cy = baseline + sagitta - radius;
+          const x = cx + radius * Math.sin(phi);
+          const y = cy + radius * Math.cos(phi);
+          return `<path transform="translate(${n(x)} ${n(y)}) rotate(${n(-deg)})" d="${g.d}"/>`;
+        });
+      return `<g fill="${paint}"${stroke}>${glyphs.join('')}</g>`;
+    }
+    const { anchor, x } = textAnchor(el);
+    const paths = lines
+      .map((line, i) => shapeText(line, style).toPath(x, i * box + baseline, anchor))
+      .filter(Boolean)
+      .map((d) => `<path d="${d}"/>`)
+      .join('');
+    return `<g fill="${paint}"${stroke}>${paths}</g>`;
+  };
+
+  // Effets écho / néon / levé : mêmes copies que le canevas (render.ts front).
+  const fx = el.effect;
+  if (fx && fx.opacity > 0) {
+    const layers: { dx: number; dy: number; opacity: number; blur: number }[] =
+      fx.kind === 'echo'
+        ? [3, 2, 1].map((step) => ({
+            dx: fx.offset * step,
+            dy: fx.offset * step,
+            opacity: fx.opacity * (0.35 + step * 0.2),
+            blur: fx.blur,
+          }))
+        : fx.kind === 'neon'
+          ? [
+              { dx: 0, dy: 0, opacity: fx.opacity, blur: Math.max(fx.blur, el.fontSize * 0.12) },
+              { dx: 0, dy: 0, opacity: fx.opacity * 0.8, blur: Math.max(fx.blur / 2, el.fontSize * 0.05) },
+            ]
+          : [{ dx: 0, dy: fx.offset, opacity: fx.opacity, blur: fx.blur }];
+    layers.forEach((layer, i) => {
+      let filter = '';
+      if (layer.blur > 0) {
+        defs.push(
+          `<filter id="${pid}-fx${i}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="${n(layer.blur / 2)}"/></filter>`,
+        );
+        filter = ` filter="url(#${pid}-fx${i})"`;
+      }
+      parts.push(
+        `<g transform="translate(${n(layer.dx)} ${n(layer.dy)})" opacity="${n(Math.min(1, layer.opacity))}"${filter}>${body(fx.color)}</g>`,
+      );
+    });
+  }
+  parts.push(body(fill));
+  const inner = parts.join('');
+  return dy ? `<g transform="translate(0 ${n(dy)})">${inner}</g>` : inner;
 }
 
 // ─── Images, icônes, SVG ───
@@ -541,6 +579,7 @@ export function pageNeedsRaster(page: DesignPage) {
       !el.hidden &&
       ((el.shadow && el.shadow.opacity > 0) ||
         (el.blend && el.blend !== 'normal') ||
+        (el.type === 'text' && !!el.effect && el.effect.opacity > 0 && (el.effect.kind === 'neon' || el.effect.blur > 0)) ||
         (el.type === 'image' && imageNeedsRaster(el)) ||
         (el.type === 'svg' && /<filter\b|mix-blend-mode/.test(el.svg))),
   );

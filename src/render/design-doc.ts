@@ -151,6 +151,22 @@ const textSchema = z.object({
     .object({ color, padding: num(0, 1000), radius: num(0, 1000) })
     .nullable()
     .optional(),
+  // Effet de texte écho / néon / levé, inclus comme chez Canva, borné.
+  effect: z
+    .object({
+      kind: z.enum(['echo', 'neon', 'lift']),
+      color,
+      offset: num(0, 1000),
+      blur: num(0, 1000),
+      opacity: num(0, 1),
+    })
+    .nullable()
+    .optional(),
+  listMarker: z
+    .enum(['bullet', 'dash', 'check', 'star', 'heart', 'arrow', 'number'])
+    .nullable()
+    .optional(),
+  verticalAlign: z.enum(['top', 'middle', 'bottom']).optional(),
   lines: z.array(z.string().max(5000)).max(500).optional(),
 });
 
@@ -307,6 +323,12 @@ export type DesignDoc = z.infer<typeof designDocSchema>;
 export type DesignPage = z.infer<typeof pageSchema>;
 export type DesignElement = z.infer<typeof elementSchema>;
 export type TextElement = z.infer<typeof textSchema>;
+export type ListMarker = NonNullable<TextElement['listMarker']>;
+
+/** Glyphe de marqueur de liste, même règle que le front (types.ts). */
+export function listMarkerGlyph(marker: ListMarker, index: number) {
+  return { bullet: '•', dash: '–', check: '✓', star: '★', heart: '♥', arrow: '→', number: `${index + 1}.` }[marker];
+}
 export type ShapeElement = z.infer<typeof shapeSchema>;
 export type ImageElement = z.infer<typeof imageSchema>;
 export type SvgElement = z.infer<typeof svgSchema>;
