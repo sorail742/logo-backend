@@ -32,9 +32,9 @@ import { createZip } from '../../render/zip';
 import { EXPORT_RETENTION_DAYS } from '../logos/logo-export.service';
 import { logoSource, parseSpec } from '../logos/logo-source';
 import { TYPED_NAME_MEANING } from '../projects/projects.service';
-import { emailTemplateKey } from '../signatures/signature-data';
+import { emailTemplateKey, parseSignatureData } from '../signatures/signature-data';
 import { SignatureBrandService } from '../signatures/signature-brand.service';
-import { parseKitContent } from './brand-kit.presenter';
+import { parseKitContent, parseKitFonts, parseKitPalette } from './brand-kit.presenter';
 import { BrandKitsService, type KitJobInput } from './brand-kits.service';
 
 /** Résultat enregistré dans GenerationJob.result (lien signé exposé par GET /jobs/:jid). */
@@ -235,8 +235,8 @@ export class BrandKitFilesService {
       slug: slugify(content.name) || 'marque',
       content,
       logo,
-      palette: kit.palette as unknown as KitPaletteColor[],
-      fonts: kit.fonts as unknown as KitFont[],
+      palette: parseKitPalette(kit.palette),
+      fonts: parseKitFonts(kit.fonts),
       supports: { content, logo, colors, contact: signatures.contact },
       guide: {
         stampSvg: signatures.stampSvg,
@@ -285,7 +285,8 @@ export class BrandKitFilesService {
     let emailOut: (KitArchiveSignatures['email'] & { templateName: string }) | null = null;
     let contact: ContactDetails | null = null;
     if (email) {
-      const data = email.data as unknown as EmailSignatureData;
+      // Fichier produit : lecture stricte, une donnée corrompue refuse proprement.
+      const data = parseSignatureData(SignatureKind.EMAIL, email.data).data as EmailSignatureData;
       const brand = await this.brands.brand(projectId, email.id);
       emailOut = {
         html: renderEmailSignature(emailTemplateKey(email.template?.key), data, brand),
@@ -301,7 +302,9 @@ export class BrandKitFilesService {
         address: data.address,
       };
     }
-    const handwrittenData = handwritten?.data as unknown as HandwrittenData | undefined;
+    const handwrittenData = handwritten
+      ? (parseSignatureData(SignatureKind.HANDWRITTEN, handwritten.data).data as HandwrittenData)
+      : undefined;
     return {
       email: emailOut,
       contact,

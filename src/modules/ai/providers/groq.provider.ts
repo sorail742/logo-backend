@@ -12,10 +12,15 @@ import { ICON_FRAMES, LOGO_LAYOUTS } from '../../../render/logo-spec';
 import { AiCallResult, AiImagesResult, AiProvider } from '../ai-provider';
 import { assembleFluxPrompt, buildDesignBrief, designBriefClauseList, enrichImagePromptLocally, formatBrief, sanitizeEnrichedPrompt } from '../image-prompt';
 import { MockAiProvider } from './mock.provider';
+import { readLimitedJson, readLimitedTextPrefix } from '../../../common/utils/limited-body.util';
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const PROMPT_VERSION = 'groq-1';
 const TIMEOUT_MS = 30_000;
+/** Réponses texte Groq (noms, slogans, compositions, brief) : très loin de 1 Mio en vrai. */
+const MAX_GROQ_JSON_BYTES = 1024 * 1024;
+/** Réponse FLUX : image 1024×1024 en base64 dans le JSON ; au-delà, repli démonstration. */
+const MAX_FLUX_JSON_BYTES = 8 * 1024 * 1024;
 
 /**
  * Fournisseur Groq (API compatible OpenAI) pour la génération de texte :
@@ -157,10 +162,14 @@ export class GroqAiProvider extends AiProvider {
           error.status = res.status;
           throw error;
         }
-        const data = (await res.json()) as { result?: { image?: string } };
-        if (!data.result?.image) throw new Error('Cloudflare : réponse sans image');
+        const data = (await readLimitedJson(res, MAX_FLUX_JSON_BYTES)) as {
+          result?: { image?: string };
+        } | null;
+        if (!data?.result?.image) throw new Error('Cloudflare : réponse sans image');
+        const bytes = Buffer.from(data.result.image, 'base64');
+        if (bytes.length === 0) throw new Error('Cloudflare : image illisible');
         images.push({
-          data: Buffer.from(data.result.image, 'base64'),
+          data: bytes,
           width: 1024,
           height: 1024,
         });
@@ -251,8 +260,10 @@ export class GroqAiProvider extends AiProvider {
         signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) throw new Error(`Groq HTTP ${res.status}${await providerErrorDetail(res, [this.apiKey])}`);
-      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-      const content = data.choices?.[0]?.message?.content;
+      const data = (await readLimitedJson(res, MAX_GROQ_JSON_BYTES)) as {
+        choices?: { message?: { content?: string } }[];
+      } | null;
+      const content = data?.choices?.[0]?.message?.content;
       const parsed: unknown = content ? JSON.parse(content) : null;
       const expanded = sanitizeEnrichedPrompt((parsed as { prompt?: unknown })?.prompt);
       // La clause du format est imposée même au brief Groq : c'est elle qui
@@ -301,16 +312,16 @@ export class GroqAiProvider extends AiProvider {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`Groq HTTP ${res.status}${await providerErrorDetail(res, [this.apiKey])}`);
-      const data = (await res.json()) as {
+      const data = (await readLimitedJson(res, MAX_GROQ_JSON_BYTES)) as {
         choices?: { message?: { content?: string } }[];
         usage?: { prompt_tokens?: number; completion_tokens?: number };
-      };
-      const content = data.choices?.[0]?.message?.content;
+      } | null;
+      const content = data?.choices?.[0]?.message?.content;
       if (!content) throw new Error('Groq : réponse vide');
       const raw: unknown = JSON.parse(content);
       // Estimation indicative (gpt-oss-120b : 0,33 $/0,71 $ par million de tokens).
       const costUsdMicros = Math.round(
-        ((data.usage?.prompt_tokens ?? 0) * 0.33 + (data.usage?.completion_tokens ?? 0) * 0.71) /
+        ((data?.usage?.prompt_tokens ?? 0) * 0.33 + (data?.usage?.completion_tokens ?? 0) * 0.71) /
           1_000_000 *
           1_000_000,
       );
@@ -335,8 +346,7 @@ async function providerErrorDetail(
   secrets: (string | undefined)[],
 ): Promise<string> {
   try {
-    if (typeof res.text !== 'function') return '';
-    const body = (await res.text()).slice(0, 2000);
+    const body = (await readLimitedTextPrefix(res, 8192)).slice(0, 2000);
     let detail = '';
     try {
       const parsed = JSON.parse(body) as {

@@ -938,8 +938,8 @@ describe('JobsService.recentPrompts', () => {
       }),
     );
     expect(ideas).toEqual([
-      { prompt: 'Affiche concert wax', style: 'wax', aspect: 'portrait', palette: ['#e4572e', '#f2a541'], lastUsedAt: new Date('2026-12-19T18:00:00Z'), count: 2 },
-      { prompt: 'Menu restaurant', style: 'auto', aspect: 'square', palette: [], lastUsedAt: new Date('2026-12-19T17:00:00Z'), count: 1 },
+      { prompt: 'Affiche concert wax', style: 'wax', aspect: 'portrait', palette: ['#e4572e', '#f2a541'], lastUsedAt: '2026-12-19T18:00:00.000Z', count: 2 },
+      { prompt: 'Menu restaurant', style: 'auto', aspect: 'square', palette: [], lastUsedAt: '2026-12-19T17:00:00.000Z', count: 1 },
     ]);
     // Limite demandée respectée, bornée à 12.
     expect(await service.recentPrompts('projet-1', { limit: 1 })).toHaveLength(1);
@@ -950,7 +950,7 @@ describe('JobsService.recentPrompts', () => {
 describe('JobsService.get — téléchargement des images générées', () => {
   it('signe une URL d’affichage et une URL de téléchargement par image existante', async () => {
     const signedUrl = jest.fn(async (key: string, options?: { inline?: boolean; fileName?: string }) =>
-      options?.inline ? `inline:${key}` : `attachment:${key}:${options?.fileName}`,
+      options?.inline ? `https://files.example/inline/${key}` : `https://files.example/attachment/${key}?name=${options?.fileName}`,
     );
     const service = new JobsService(
       {
@@ -979,7 +979,7 @@ describe('JobsService.get — téléchargement des images générées', () => {
     const job = await service.get('job-1');
     const result = job.result as { images: unknown[]; expired: boolean };
     expect(result.images).toEqual([
-      { assetId: 'a1', url: 'inline:k/image-1.png', downloadUrl: 'attachment:k/image-1.png:marka-image-1.png', width: 10, height: 10, favorite: true, title: null, sizeBytes: 245_760, mimeType: 'image/jpeg' },
+      { assetId: 'a1', url: 'https://files.example/inline/k/image-1.png', downloadUrl: 'https://files.example/attachment/k/image-1.png?name=marka-image-1.png', width: 10, height: 10, favorite: true, title: null, sizeBytes: 245_760, mimeType: 'image/jpeg' },
     ]);
     expect(result.expired).toBe(true);
   });
@@ -1034,7 +1034,7 @@ describe('JobsService.imageContent — octets via API authentifiée (anti feuill
     const out = await make(asset, get).imageContent('projet-1', 'a1', { canDownload: true });
     expect(out.data.toString()).toBe('png-bytes');
     expect(out.contentType).toBe('image/png');
-    expect(get).toHaveBeenCalledWith(asset.storageKey);
+    expect(get).toHaveBeenCalledWith(asset.storageKey, 33_554_432);
     // Nom parlant dérivé de l'idée, assaini (accents, ponctuation retirés).
     expect(out.name).toBe('marka-affiche-concert-a-conakry-1.png');
   });
@@ -1585,5 +1585,42 @@ describe('JobsService.exportImagesCsv — export borné et assaini', () => {
         where: expect.objectContaining({ tags: { hasEvery: ['project:projet-1'] } }),
       }),
     );
+  });
+});
+
+describe('JobsService.get — résultat relu validé', () => {
+  it('saute les entrées hors forme sans masquer les images valides', async () => {
+    const service = new JobsService(
+      {
+        generationJob: {
+          findUniqueOrThrow: jest.fn().mockResolvedValue({
+            id: 'job-1',
+            result: {
+              images: [
+                null,
+                { assetId: 42, storageKey: 'studio-images/a.png' },
+                { assetId: 'a1', storageKey: 'studio-images/a.png', width: 99999, height: 1024 },
+              ],
+            },
+          }),
+        },
+        asset: {
+          findUnique: jest.fn().mockResolvedValue({
+            name: 'image-1.png',
+            tags: [],
+            sizeBytes: 123,
+            mimeType: 'image/png',
+          }),
+        },
+      } as never,
+      {} as never, {} as never, {} as never,
+      { signedUrl: jest.fn().mockResolvedValue('https://exemple.test/a.png') } as never,
+      {} as never, { get: () => true } as never, {} as never, {} as never,
+    );
+    const job = await service.get('job-1');
+    const result = job.result as { images: { assetId: string; width: number; height: number }[]; expired: boolean };
+    expect(result.images).toHaveLength(1);
+    expect(result.images[0]).toMatchObject({ assetId: 'a1', width: 0, height: 1024 });
+    expect(result.expired).toBe(true);
   });
 });

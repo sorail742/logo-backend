@@ -24,6 +24,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateBy,
   ValidateNested,
 } from 'class-validator';
 
@@ -245,6 +246,72 @@ export class ApproveProofDto {
   approverName: string;
 }
 
+const PRINT_TECHNIQUES = new Set<string>(Object.values(PrintTechnique));
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Trait minimum par technique : seules les techniques connues, valeurs finies
+ * de 0,1 à 10 mm (défauts 0,3–3). Une valeur négative, textuelle ou démesurée
+ * désactiverait silencieusement le contrôle STROKE_TOO_THIN.
+ */
+const IsMinStrokeMm = () =>
+  ValidateBy({
+    name: 'isMinStrokeMm',
+    validator: {
+      validate: (value: unknown) =>
+        isPlainObject(value) &&
+        Object.entries(value).every(
+          ([technique, mm]) =>
+            PRINT_TECHNIQUES.has(technique) &&
+            typeof mm === 'number' &&
+            Number.isFinite(mm) &&
+            mm >= 0.1 &&
+            mm <= 10,
+        ),
+      defaultMessage: () =>
+        'minStrokeMm : techniques connues seulement, valeurs entre 0,1 et 10 mm',
+    },
+  });
+
+/** Mesures fournisseur libres mais bornées : 50 clés, 8 Ko sérialisés au plus. */
+const IsBoundedSizes = () =>
+  ValidateBy({
+    name: 'isBoundedSizes',
+    validator: {
+      validate: (value: unknown) => {
+        if (!isPlainObject(value)) return false;
+        const keys = Object.keys(value);
+        return (
+          keys.length <= 50 &&
+          keys.every((key) => key.length >= 1 && key.length <= 40) &&
+          JSON.stringify(value).length <= 8192
+        );
+      },
+      defaultMessage: () => 'garmentSizes : 50 mesures au plus, 8 Ko au plus',
+    },
+  });
+
+export class VinylColorDto {
+  @ApiProperty({ example: 'Blanc' })
+  @Transform(normalizeName)
+  @IsString()
+  @Length(1, 80)
+  name: string;
+
+  @ApiProperty({ example: '#FFFFFF' })
+  @Transform(normalizeHex)
+  @Matches(HEX)
+  hex: string;
+
+  @ApiPropertyOptional({ example: 'Poli-Flex 4410' })
+  @Transform(normalizeOptionalName)
+  @IsOptional()
+  @IsString()
+  @Length(1, 80)
+  ref?: string;
+}
+
 export class PrintShopDto {
   @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 120) name: string;
 
@@ -260,17 +327,23 @@ export class PrintShopDto {
 
   @ApiPropertyOptional({ example: { HEAT_TRANSFER_VINYL: 2, DTF: 1 } })
   @IsOptional()
-  @IsObject()
-  minStrokeMm?: Record<string, number>;
+  @IsMinStrokeMm()
+  minStrokeMm?: Partial<Record<PrintTechnique, number>>;
 
-  @ApiPropertyOptional({ example: [{ name: 'Blanc', hex: '#FFFFFF', ref: 'Poli-Flex 4410' }] })
+  @ApiPropertyOptional({
+    type: [VinylColorDto],
+    example: [{ name: 'Blanc', hex: '#FFFFFF', ref: 'Poli-Flex 4410' }],
+  })
   @IsOptional()
   @IsArray()
-  vinylColors?: unknown[];
+  @ArrayMaxSize(64)
+  @ValidateNested({ each: true })
+  @Type(() => VinylColorDto)
+  vinylColors?: VinylColorDto[];
 
   @ApiPropertyOptional({ description: 'Mesures réelles des vêtements du fournisseur' })
   @IsOptional()
-  @IsObject()
+  @IsBoundedSizes()
   garmentSizes?: Record<string, unknown>;
 
   @ApiPropertyOptional() @IsOptional() @IsBoolean() mirrorDefault?: boolean;

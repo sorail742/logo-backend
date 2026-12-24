@@ -31,7 +31,7 @@ function service(key: string | undefined) {
     set: jest.fn((k: string, v: string) => Promise.resolve(void store.set(k, v))),
   };
   const config = { get: () => key } as unknown as ConfigService<Env, true>;
-  return { photos: new PhotosService(config, redis as unknown as Redis), redis };
+  return { photos: new PhotosService(config, redis as unknown as Redis), redis, store };
 }
 
 const json = (body: unknown, status = 200) =>
@@ -118,6 +118,30 @@ describe('banque de photos (Pexels)', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe(
       'https://api.pexels.com/v1/curated?per_page=24&page=1',
     );
+  });
+
+  it('refuse un JSON démesuré sans le mettre en cache', async () => {
+    const { photos, redis } = service('cle-pexels');
+    fetchMock.mockResolvedValueOnce(
+      new Response(`{"photos":["${'x'.repeat(1024 * 1024)}"]}`, {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    await expect(photos.search({ q: 'marché' })).rejects.toBeInstanceOf(BadGatewayException);
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+
+  it('cache démesuré : ignoré et redemandé à Pexels plutôt que parsé', async () => {
+    const { photos, store } = service('cle-pexels');
+    fetchMock.mockResolvedValueOnce(json({ page: 1, photos: [photo(9)] }));
+    const first = await photos.search({ q: 'marché' });
+    // Même clé de cache, valeur remplacée par un JSON valide mais démesuré.
+    const [cacheKey] = [...store.keys()];
+    store.set(cacheKey!, `{"page":1,"photos":["${'x'.repeat(1024 * 1024)}"]}`);
+    fetchMock.mockResolvedValueOnce(json({ page: 1, photos: [photo(9)] }));
+    const second = await photos.search({ q: 'marché' });
+    expect(second).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('télécharge le fichier en contrôlant le type et le poids', async () => {

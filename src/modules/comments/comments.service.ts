@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
-import { Prisma, WorkspaceRole, type Comment } from '@prisma/client';
+import { Prisma, WorkspaceRole } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import type {
@@ -8,6 +8,7 @@ import type {
   ListCommentsDto,
   UpdateCommentDto,
 } from './comments.dto';
+import { toCommentDto } from './comment.presenter';
 import { resolveMentions, type Mentionable } from './mentions';
 
 interface Ctx {
@@ -18,21 +19,6 @@ interface Ctx {
 
 const MAX_COMMENTS = 200;
 const EXCERPT_LENGTH = 140;
-
-type CommentRow = Comment & { author: { fullName: string } };
-
-/** Commentaire (type Comment du front), avec les membres mentionnés. */
-function toCommentDto(comment: CommentRow, members: Mentionable[]) {
-  const { author, projectId: _projectId, ...rest } = comment;
-  return {
-    ...rest,
-    authorName: author.fullName,
-    mentions: resolveMentions(comment.body, members).map((m) => ({
-      userId: m.userId,
-      fullName: m.fullName,
-    })),
-  };
-}
 
 interface Target {
   label: string;

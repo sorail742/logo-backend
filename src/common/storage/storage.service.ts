@@ -8,7 +8,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import type { Env } from '../../config/env';
 
@@ -18,6 +18,15 @@ import type { Env } from '../../config/env';
 
 /** Durée de validité par défaut d'une URL signée (§14.1 : 15 min). */
 export const DEFAULT_URL_TTL_S = 15 * 60;
+
+/**
+ * Plafond de relecture d'un fichier stocké : tous les fichiers produits par la
+ * plateforme sont très en dessous (médias 4 Mio, images générées, PDF, ZIP de
+ * kit) ; un objet démesuré (corrompu ou déposé hors plateforme) est refusé
+ * avant de charger la mémoire du processus. Les appels qui connaissent une
+ * borne plus étroite la passent explicitement à `get`.
+ */
+export const MAX_STORED_FILE_BYTES = 64 * 1024 * 1024;
 
 export interface SignedUrlOptions {
   /** Durée de validité en secondes. */
@@ -69,10 +78,29 @@ export function contentTypeOf(key: string) {
   return CONTENT_TYPES[extname(key).toLowerCase()] ?? 'application/octet-stream';
 }
 
-/** En-tête Content-Disposition avec un nom de fichier UTF-8 (RFC 6266). */
+/**
+ * En-tête Content-Disposition avec un nom de fichier UTF-8 (RFC 6266/5987).
+ * Le nom est réduit à son dernier segment (jamais un chemin), débarrassé des
+ * caractères de contrôle, et les caractères réservés que `encodeURIComponent`
+ * laisse passer (`'`, `(`, `)`, `*`) sont encodés : sans cela, un nom français
+ * comme « l'atelier.pdf » rendait `filename*` illisible pour le navigateur.
+ */
 export function contentDisposition(fileName: string, inline = false) {
-  const ascii = fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  return `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+  const clean =
+    fileName
+      .split(/[\\/]/)
+      .pop()
+      ?.split('')
+      .filter((c) => c.charCodeAt(0) > 0x1f && c.charCodeAt(0) !== 0x7f)
+      .join('')
+      .trim()
+      .replace(/\.+$/, '') || 'fichier';
+  const ascii = clean.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '_');
+  const utf8 = encodeURIComponent(clean).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
 }
 
 @Injectable()
@@ -124,14 +152,33 @@ export class StorageService {
     await writeFile(path, body);
   }
 
-  async get(key: string): Promise<Buffer> {
+  async get(key: string, maxBytes = MAX_STORED_FILE_BYTES): Promise<Buffer> {
     if (this.s3) {
       const object = await this.s3.send(
         new GetObjectCommand({ Bucket: this.bucket, Key: checkKey(key) }),
       );
-      return Buffer.from(await object.Body!.transformToByteArray());
+      if (!object.Body) throw new Error('Fichier stocké illisible');
+      const body = object.Body as AsyncIterable<Uint8Array> & { destroy?: () => void };
+      if ((object.ContentLength ?? 0) > maxBytes) {
+        body.destroy?.();
+        throw new Error('Fichier stocké trop volumineux');
+      }
+      // Lecture en flux comptée : l'en-tête de taille peut mentir ou manquer.
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for await (const chunk of body) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          body.destroy?.();
+          throw new Error('Fichier stocké trop volumineux');
+        }
+        chunks.push(Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks, total);
     }
-    return readFile(this.localPath(key));
+    const path = this.localPath(key);
+    if ((await stat(path)).size > maxBytes) throw new Error('Fichier stocké trop volumineux');
+    return readFile(path);
   }
 
   /** Suppression idempotente : un fichier déjà absent n'est pas une erreur. */

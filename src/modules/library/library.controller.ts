@@ -9,6 +9,12 @@ import { FONTS } from '../../render/fonts';
 import { searchIcons } from '../../render/icons';
 import { AiProvider } from '../ai/ai-provider';
 import { StudioCutoutService } from '../studio/studio-cutout.service';
+import {
+  toCapabilitiesDto,
+  toFontDto,
+  toIconDto,
+  toTemplateDto,
+} from './library.presenter';
 import { PhotosService, type PhotoOrientation } from './photos.service';
 
 /** Recherche collée : blancs réduits, espaces seuls = recherche absente. */
@@ -108,11 +114,11 @@ export class LibraryController {
   /** Ressources activées sur cette plateforme (le front adapte le Studio en conséquence). */
   @Get('capabilities')
   capabilities() {
-    return {
+    return toCapabilitiesDto({
       aiImages: { provider: this.ai.name, demo: this.ai.demo },
       photos: this.photos.enabled,
       cutout: this.cutouts.enabled,
-    };
+    });
   }
 
   /** Banque de photos (Pexels) : 501 NOT_AVAILABLE tant qu'aucune clé n'est configurée. */
@@ -133,26 +139,21 @@ export class LibraryController {
 
   @Get('icons')
   icons(@Query() dto: SearchIconsDto) {
-    return searchIcons(dto.q ?? '');
+    return searchIcons(dto.q ?? '').map(toIconDto);
   }
 
   @Get('fonts')
   fonts() {
-    return FONTS.map(({ id, name, category, license, weights }) => ({
-      id,
-      name,
-      category,
-      license,
-      weights,
-      isActive: true,
-    }));
+    return FONTS.map(toFontDto);
   }
 
   @Get('templates')
-  templates(@Query() dto: ListTemplatesDto) {
-    return this.prisma.template.findMany({
+  async templates(@Query() dto: ListTemplatesDto) {
+    const rows = await this.prisma.template.findMany({
       where: { isActive: true, ...(dto.kind && { kind: dto.kind }) },
       orderBy: { name: 'asc' },
+      take: 100,
     });
+    return rows.map(toTemplateDto);
   }
 }

@@ -1,5 +1,6 @@
 import { SubscriptionStatus, type Subscription } from '@prisma/client';
 import type { PrismaService } from '../../common/prisma/prisma.service';
+import { parsePlanFeatures } from './billing.presenter';
 
 /** Droits portés par Plan.features (seed) ; seules les clés utiles au serveur sont typées. */
 export interface PlanFeatures {
@@ -46,12 +47,13 @@ export async function workspacePlan(
     include: { plan: { select: { code: true, features: true } } },
   });
   if (subscription && isSubscriptionActive(subscription)) {
-    return { code: subscription.plan.code, features: subscription.plan.features as PlanFeatures };
+    return { code: subscription.plan.code, features: parsePlanFeatures(subscription.plan.features) };
   }
 
   const free = await prisma.plan.findUnique({
     where: { code: 'FREE' },
     select: { features: true },
   });
-  return { code: 'FREE', features: (free?.features as PlanFeatures | undefined) ?? FREE_DEFAULTS };
+  // Droits corrompus = replis restrictifs, jamais un droit accordé par un cast.
+  return { code: 'FREE', features: { ...FREE_DEFAULTS, ...parsePlanFeatures(free?.features) } };
 }

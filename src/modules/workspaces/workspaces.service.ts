@@ -16,6 +16,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import {
   LINK_INVITATION_EMAIL,
   toInvitationDto,
+  toMemberDto,
   toWorkspaceDto,
   workspaceSelect,
 } from './workspace.presenter';
@@ -140,14 +141,7 @@ export class WorkspacesService {
       },
       orderBy: { createdAt: 'asc' },
     });
-    return rows.map(({ role, createdAt, user }) => ({
-      userId: user.id,
-      fullName: user.fullName,
-      email: user.email,
-      avatarUrl: user.avatarUrl,
-      role,
-      joinedAt: createdAt,
-    }));
+    return rows.map(toMemberDto);
   }
 
   /** Invitations en attente (ni acceptées ni expirées). */

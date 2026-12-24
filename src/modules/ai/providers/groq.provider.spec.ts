@@ -67,21 +67,22 @@ describe('GroqAiProvider', () => {
   });
 
   it('avec clé : appelle Groq et renvoie le JSON parsé', async () => {
-    const fetchMock = jest.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        choices: [
-          {
-            message: {
-              content: JSON.stringify({
-                names: [{ value: 'Siraka', meaning: 'chemin', style: 'INVENTED' }],
-              }),
+    const fetchMock = jest.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  names: [{ value: 'Siraka', meaning: 'chemin', style: 'INVENTED' }],
+                }),
+              },
             },
-          },
-        ],
-        usage: { prompt_tokens: 100, completion_tokens: 50 },
-      }),
-    });
+          ],
+          usage: { prompt_tokens: 100, completion_tokens: 50 },
+        }),
+      ),
+    );
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const result = await provider('gsk_test').generateNames(nameInput);
@@ -99,7 +100,7 @@ describe('GroqAiProvider', () => {
   it('erreur Groq (limite atteinte) : repli démonstration', async () => {
     global.fetch = jest
       .fn()
-      .mockResolvedValue({ ok: false, status: 429 }) as unknown as typeof fetch;
+      .mockResolvedValue(new Response(null, { status: 429 })) as unknown as typeof fetch;
     const result = await provider('gsk_test').generateSlogans(sloganInput);
     expect(result.provider).toBe('mock');
   });
@@ -115,15 +116,13 @@ describe('GroqAiProvider', () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     global.fetch = jest.fn(async (url: string) =>
       url.includes('api.groq.com')
-        ? { ok: false, status: 500, text: async () => '' }
-        : {
-            ok: false,
-            status: 403,
-            text: async () =>
-              JSON.stringify({
-                errors: [{ code: 10000, message: 'Authentication error for account acc123 cf_token' }],
-              }),
-          },
+        ? new Response('', { status: 500 })
+        : new Response(
+            JSON.stringify({
+              errors: [{ code: 10000, message: 'Authentication error for account acc123 cf_token' }],
+            }),
+            { status: 403 },
+          ),
     ) as unknown as typeof fetch;
     const result = await provider('gsk_test', true).generateImages(imageInput);
     expect(result.provider).toBe('mock');
@@ -142,9 +141,8 @@ describe('GroqAiProvider', () => {
     // 1er appel : expansion du prompt par Groq ; ensuite FLUX par image.
     const fetchMock = jest.fn(async (url: string) =>
       url.includes('api.groq.com')
-        ? {
-            ok: true,
-            json: async () => ({
+        ? new Response(
+            JSON.stringify({
               choices: [
                 {
                   message: {
@@ -157,8 +155,8 @@ describe('GroqAiProvider', () => {
                 },
               ],
             }),
-          }
-        : { ok: true, json: async () => ({ result: { image: png } }) },
+          )
+        : new Response(JSON.stringify({ result: { image: png } })),
     );
     global.fetch = fetchMock as unknown as typeof fetch;
 
@@ -195,15 +193,16 @@ describe('GroqAiProvider', () => {
       rationale: 'Feuille pour le naturel',
     };
     const invalid = { ...valid, iconId: 'icone-inexistante' };
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        choices: [
-          { message: { content: JSON.stringify({ compositions: [valid, invalid] }) } },
-        ],
-        usage: { prompt_tokens: 200, completion_tokens: 100 },
-      }),
-    }) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            { message: { content: JSON.stringify({ compositions: [valid, invalid] }) } },
+          ],
+          usage: { prompt_tokens: 200, completion_tokens: 100 },
+        }),
+      ),
+    ) as unknown as typeof fetch;
 
     const input: LogoGenerationInput = {
       entityType: EntityType.COMPANY,
@@ -218,5 +217,13 @@ describe('GroqAiProvider', () => {
     expect(result.provider).toBe('groq');
     const raw = result.raw as { compositions: unknown[] };
     expect(raw.compositions).toHaveLength(1);
+  });
+
+  it('réponse Groq démesurée annoncée : repli démonstration, rien parsé', async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      new Response('{}', { headers: { 'content-length': String(50 * 1024 * 1024) } }),
+    ) as unknown as typeof fetch;
+    const result = await provider('gsk_test').generateNames(nameInput);
+    expect(result.provider).toBe('mock');
   });
 });

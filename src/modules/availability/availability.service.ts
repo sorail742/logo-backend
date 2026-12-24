@@ -137,6 +137,8 @@ export class AvailabilityService {
           });
           const status: CheckStatus =
             res.status === 404 ? 'AVAILABLE' : res.ok ? 'TAKEN' : 'UNKNOWN';
+          // Seul le statut compte : corps jamais lu, annulé pour libérer la connexion.
+          await res.body?.cancel().catch(() => undefined);
           return { kind: 'SOCIAL', target: network, status, details };
         } catch {
           return { kind: 'SOCIAL', target: network, status: 'UNKNOWN', details };

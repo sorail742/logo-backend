@@ -11,6 +11,7 @@ import {
   designDocSchema,
   exportablePageIndices,
   MAX_DOC_BYTES,
+  MAX_PAGES,
   type DesignDoc,
 } from '../../render/design-doc';
 import { sanitizeSvg } from '../../render/svg';
@@ -68,7 +69,7 @@ export class StudioService {
    * comme un logo importé, §14.1). Erreurs au format problem+json.
    */
   parseDoc(raw: unknown): DesignDoc {
-    if (JSON.stringify(raw).length > MAX_DOC_BYTES) {
+    if ((JSON.stringify(raw) ?? '').length > MAX_DOC_BYTES) {
       throw new PayloadTooLargeException(
         'Création trop lourde : réduisez le nombre ou la taille des images',
       );
@@ -128,7 +129,17 @@ export class StudioService {
   }
 
   async get(designId: string) {
-    return toStudioDesign(await this.findActive(designId));
+    const design = await this.findActive(designId);
+    // Document relu validé comme à la duplication et à l'export : un document
+    // corrompu est refusé proprement au lieu de planter l'éditeur, et les
+    // dimensions renvoyées sont celles du document validé.
+    const doc = this.parseDoc(design.doc);
+    return toStudioDesign({
+      ...design,
+      doc: doc as unknown as Prisma.JsonValue,
+      width: Math.round(doc.width),
+      height: Math.round(doc.height),
+    });
   }
 
   /**
@@ -189,14 +200,17 @@ export class StudioService {
 
   async duplicate(designId: string, actorId: string) {
     const source = await this.findActive(designId);
+    // Document relu validé avant copie : un document corrompu est refusé
+    // proprement au lieu d'être dupliqué tel quel.
+    const doc = this.parseDoc(source.doc);
     const copy = await this.prisma.studioDesign.create({
       data: {
         projectId: source.projectId,
         name: `${source.name} (copie)`.slice(0, 120),
         format: source.format,
-        width: source.width,
-        height: source.height,
-        doc: source.doc as Prisma.InputJsonValue,
+        width: Math.round(doc.width),
+        height: Math.round(doc.height),
+        doc: doc as unknown as Prisma.InputJsonValue,
         thumbnail: source.thumbnail,
         createdById: actorId,
       },
@@ -246,7 +260,10 @@ export class StudioService {
     });
     return rows.map(({ doc, ...version }) => ({
       ...version,
-      pageCount: (doc as unknown as DesignDoc).pages?.length ?? 0,
+      pageCount:
+        doc && typeof doc === 'object' && Array.isArray((doc as { pages?: unknown }).pages)
+          ? Math.min((doc as { pages: unknown[] }).pages.length, MAX_PAGES)
+          : 0,
     }));
   }
 
@@ -262,13 +279,15 @@ export class StudioService {
   /** Restaure un instantané ; l'état courant est d'abord mis dans l'historique. */
   async restoreVersion(designId: string, versionId: string) {
     const { design, version } = await this.findVersion(designId, versionId);
+    // Valider AVANT l'instantané : une version corrompue est refusée sans
+    // toucher ni à la création ni à l'historique.
+    const doc = this.parseDoc(version.doc);
     await this.snapshot(design);
-    const doc = version.doc as unknown as DesignDoc;
     const restored = await this.prisma.studioDesign.update({
       where: { id: designId },
       data: {
         name: version.name,
-        doc: version.doc as Prisma.InputJsonValue,
+        doc: doc as unknown as Prisma.InputJsonValue,
         thumbnail: version.thumbnail,
         width: Math.round(doc.width),
         height: Math.round(doc.height),
@@ -280,7 +299,7 @@ export class StudioService {
   /** Duplique un instantané en nouvelle création du même projet (résumé). */
   async duplicateVersion(designId: string, versionId: string, actorId: string) {
     const { design, version } = await this.findVersion(designId, versionId);
-    const doc = version.doc as unknown as DesignDoc;
+    const doc = this.parseDoc(version.doc);
     const copy = await this.prisma.studioDesign.create({
       data: {
         projectId: design.projectId,
@@ -288,7 +307,7 @@ export class StudioService {
         format: design.format,
         width: Math.round(doc.width),
         height: Math.round(doc.height),
-        doc: version.doc as Prisma.InputJsonValue,
+        doc: doc as unknown as Prisma.InputJsonValue,
         thumbnail: version.thumbnail,
         createdById: actorId,
       },
@@ -304,7 +323,7 @@ export class StudioService {
     idempotencyKey: string,
   ) {
     const design = await this.findActive(designId);
-    const doc = design.doc as unknown as DesignDoc;
+    const doc = this.parseDoc(design.doc);
     const pages = exportablePageIndices(doc, dto.pages);
     if (!pages.length) {
       throw new BadRequestException(

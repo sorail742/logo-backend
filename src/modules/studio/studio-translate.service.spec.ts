@@ -7,13 +7,15 @@ function service(env: Record<string, string | undefined>) {
 }
 
 function mockFetch(content: unknown, ok = true) {
-  const fetchMock = jest.fn(async () => ({
-    ok,
-    status: ok ? 200 : 429,
-    json: async () => ({
-      choices: [{ message: { content: JSON.stringify(content) } }],
-    }),
-  }));
+  const fetchMock = jest.fn(
+    async () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(content) } }],
+        }),
+        { status: ok ? 200 : 429 },
+      ),
+  );
   const original = global.fetch;
   global.fetch = fetchMock as unknown as typeof fetch;
   return { fetchMock, restore: () => (global.fetch = original) };

@@ -17,6 +17,7 @@ import type { AuthUser } from '../../common/auth-user';
 import { CurrentUser, Public } from '../../common/decorators';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { toUserDto, USER_SELECT } from '../users/user.presenter';
+import { cleanBackupCodes, toSessionDto, toTotpSetupDto } from './auth.presenter';
 import { AuthService } from './auth.service';
 import {
   ForgotPasswordDto,
@@ -29,10 +30,10 @@ import {
   TokenDto,
   TotpCodeDto,
 } from './dto/auth.dto';
+import { refreshCookieOptions, RefreshCookieSameSite } from './refresh-cookie.util';
 import { IssuedSession, SessionMeta, SessionService } from './session.service';
 
 const REFRESH_COOKIE = 'refresh_token';
-const REFRESH_COOKIE_PATH = '/api/v1/auth';
 
 @ApiTags('auth')
 @Throttle({ default: { limit: 10, ttl: 60_000 } }) // 10 requêtes/min sur l'authentification (§13.1)
@@ -95,7 +96,8 @@ export class AuthController {
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
     if (token) await this.sessions.revoke(token);
-    res.clearCookie(REFRESH_COOKIE, { path: REFRESH_COOKIE_PATH });
+    // Mêmes attributs qu'à la pose, sinon le navigateur peut garder le cookie.
+    res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
   }
 
   @Public()
@@ -122,8 +124,9 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Post('2fa/setup')
-  setupTotp(@CurrentUser() user: AuthUser) {
-    return this.auth.setupTotp(user.id);
+  async setupTotp(@CurrentUser() user: AuthUser) {
+    const { secret, otpauthUrl } = await this.auth.setupTotp(user.id);
+    return toTotpSetupDto(secret, otpauthUrl);
   }
 
   @ApiBearerAuth()
@@ -136,7 +139,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { session, backupCodes } = await this.auth.confirmTotp(user.id, dto.code, meta(req));
-    return { ...(await this.respond(res, session)), backupCodes };
+    return { ...(await this.respond(res, session)), backupCodes: cleanBackupCodes(backupCodes) };
   }
 
   /** CPT-03 (Devrait) : en attente du choix du prestataire SMS. */
@@ -152,19 +155,19 @@ export class AuthController {
     throw new NotImplementedException('Connexion par SMS pas encore disponible');
   }
 
+  private cookieOptions() {
+    const sameSite = this.config.getOrThrow<RefreshCookieSameSite>('REFRESH_COOKIE_SAMESITE');
+    return refreshCookieOptions(sameSite, this.config.get<string>('NODE_ENV'));
+  }
+
   /** Pose le cookie de rafraîchissement et renvoie le jeton d'accès avec le profil (type Session du front). */
   private async respond(res: Response, session: IssuedSession) {
-    const sameSite = this.config.getOrThrow<'strict' | 'lax' | 'none'>('REFRESH_COOKIE_SAMESITE');
     res.cookie(REFRESH_COOKIE, session.refreshToken, {
-      httpOnly: true,
-      // SameSite=None (front et API sur deux sites distincts) impose un cookie sécurisé.
-      secure: this.config.get('NODE_ENV') === 'production' || sameSite === 'none',
-      sameSite,
-      path: REFRESH_COOKIE_PATH,
+      ...this.cookieOptions(),
       expires: session.refreshExpiresAt,
     });
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: session.userId }, select: USER_SELECT });
-    return { accessToken: session.accessToken, tokenType: 'Bearer', user: toUserDto(user) };
+    return toSessionDto(session.accessToken, toUserDto(user));
   }
 }
 

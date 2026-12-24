@@ -13,6 +13,10 @@ import type Redis from 'ioredis';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { REDIS } from '../../common/redis/redis.module';
 import { normalizeIdempotencyKey } from '../../common/utils/idempotency.util';
+import {
+  parseLimitedJsonText,
+  readLimitedTextPrefix,
+} from '../../common/utils/limited-body.util';
 import type { Env } from '../../config/env';
 import { MAX_IMAGE_BYTES } from '../../render/design-doc';
 import { CREDIT_COSTS } from '../../shared/credit-costs';
@@ -34,6 +38,19 @@ const IMAGE_DATA_URL = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/;
 const REMOVE_BG_URL = 'https://api.remove.bg/v1.0/removebg';
 /** Un même appel répété (clé d'idempotence) renvoie le même masque sans nouveau débit. */
 const IDEMPOTENCY_TTL_S = 15 * 60;
+/** Masque en data URL dans le cache : base64 du plafond image, plus l'enveloppe JSON. */
+const MAX_CACHED_RESULT_CHARS = Math.ceil(MAX_IMAGE_BYTES * 1.4) + 1024;
+const CACHED_MASK = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+
+/** Résultat en cache seulement s'il a exactement la forme écrite, bornes comprises. */
+function cachedResult(value: unknown): CutoutResult | null {
+  if (!value || typeof value !== 'object') return null;
+  const { mask, costCredits } = value as Partial<CutoutResult>;
+  if (typeof mask !== 'string' || mask.length > MAX_CACHED_RESULT_CHARS) return null;
+  if (!CACHED_MASK.test(mask)) return null;
+  if (!Number.isInteger(costCredits) || costCredits! < 0 || costCredits! > 100) return null;
+  return { mask, costCredits: costCredits! };
+}
 
 /**
  * Détourage d'une photo du Studio par IA (remove.bg) : 1 crédit, remboursé si le fournisseur
@@ -73,8 +90,12 @@ export class StudioCutoutService {
     }
 
     const cacheKey = `studio-cutout:${ctx.workspaceId}:${key}`;
-    const cached = await this.redis.get(cacheKey);
-    if (cached) return JSON.parse(cached) as CutoutResult;
+    // Cache corrompu, démesuré ou hors forme : ignoré plutôt que parsé tel
+    // quel (un JSON.parse sans garde plantait l'appel en 500).
+    const cached = cachedResult(
+      parseLimitedJsonText(await this.redis.get(cacheKey), MAX_CACHED_RESULT_CHARS),
+    );
+    if (cached) return cached;
 
     const cost = CREDIT_COSTS.STUDIO_CUTOUT;
     await this.prisma.$transaction((tx) =>
@@ -127,10 +148,39 @@ export class StudioCutoutService {
       signal: AbortSignal.timeout(60_000),
     });
     if (!response.ok) {
-      throw new Error(`remove.bg ${response.status} ${(await response.text()).slice(0, 200)}`);
+      // Détail d'erreur borné : ne pas charger tout le corps du fournisseur
+      // pour n'en garder que 200 caractères dans le journal.
+      const detail = (await readLimitedTextPrefix(response, 8192)).slice(0, 200);
+      throw new Error(`remove.bg ${response.status} ${detail}`);
     }
-    const png = Buffer.from(await response.arrayBuffer());
+    // Lecture bornée : le masque finit en data URL dans le document, dont
+    // la limite image est MAX_IMAGE_BYTES. Un masque plus lourd serait
+    // refusé à l'enregistrement — autant échouer ici, crédit rendu,
+    // sans charger une réponse arbitrairement grosse en mémoire.
+    const png = await readLimited(response, MAX_IMAGE_BYTES);
     if (png.subarray(1, 4).toString('latin1') !== 'PNG') throw new Error('Réponse non PNG');
     return png;
   }
+}
+
+async function readLimited(response: Response, max: number): Promise<Buffer> {
+  if (Number(response.headers.get('content-length') ?? 0) > max)
+    throw new Error('Masque de détourage trop lourd');
+  if (!response.body) throw new Error('Réponse de détourage vide');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) throw new Error('Masque de détourage trop lourd');
+      chunks.push(value);
+    }
+  } finally {
+    // Annule le flux restant si on sort sur dépassement.
+    await reader.cancel().catch(() => undefined);
+  }
+  return Buffer.concat(chunks);
 }

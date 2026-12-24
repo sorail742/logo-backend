@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { readLimitedJson } from '../../common/utils/limited-body.util';
 
 // Traduction des textes d'une création du Studio (FR ↔ EN). Groq quand il est
 // configuré (AI_PROVIDER=groq et clé présente), sinon repli local déterministe
@@ -22,6 +23,8 @@ export interface TranslateResult {
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const TIMEOUT_MS = 20_000;
+/** Réponse Groq bornée en taille : au-delà, repli local étiqueté comme un échec. */
+const MAX_GROQ_JSON_BYTES = 1024 * 1024;
 const MAX_OUTPUT = 1000;
 
 /** Mots courants FR → EN du repli local (le reste du texte est inchangé). */
@@ -209,10 +212,10 @@ export class StudioTranslateService {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`Groq HTTP ${res.status}`);
-      const data = (await res.json()) as {
+      const data = (await readLimitedJson(res, MAX_GROQ_JSON_BYTES)) as {
         choices?: { message?: { content?: string } }[];
-      };
-      const content = data.choices?.[0]?.message?.content;
+      } | null;
+      const content = data?.choices?.[0]?.message?.content;
       const parsed: unknown = content ? JSON.parse(content) : null;
       const texts =
         parsed && typeof parsed === 'object' && 'texts' in parsed

@@ -19,6 +19,14 @@ describe('crypto.util', () => {
   it('trime les bords d\'un jeton public collé sans toucher à sa casse', () => {
     expect(cleanPublicToken('  AbC-_123\n')).toBe('AbC-_123');
     expect(cleanPublicToken('   ')).toBe('');
+    // Formes réelles émises : 24 caractères (kit), 32 (BAT, invitation).
+    expect(cleanPublicToken('a'.repeat(24))).toBe('a'.repeat(24));
+    expect(cleanPublicToken('A-_9'.repeat(8))).toBe('A-_9'.repeat(8));
+    expect(cleanPublicToken('a'.repeat(64))).toBe('a'.repeat(64));
+    // Démesuré ou hors alphabet base64url : introuvable, jamais requêté tel quel.
+    expect(cleanPublicToken('a'.repeat(65))).toBe('');
+    expect(cleanPublicToken('abc/def+ghi=')).toBe('');
+    expect(cleanPublicToken('jeton avec espaces')).toBe('');
   });
 
   it('produit des jetons uniques et des empreintes stables', () => {

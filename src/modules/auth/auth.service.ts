@@ -218,7 +218,7 @@ export class AuthService {
     await this.redis.set(`totp-pending:${userId}`, secret, 'EX', PENDING_TOTP_TTL_S);
     return {
       secret,
-      otpauthUrl: authenticator.keyuri(user.email ?? user.phone ?? user.id, 'Plateforme', secret),
+      otpauthUrl: authenticator.keyuri(user.email ?? user.phone ?? user.id, 'Marka', secret),
     };
   }
 

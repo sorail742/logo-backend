@@ -5,6 +5,8 @@ import {
   contrastRatio,
   Element,
   fitText,
+  parseElementContent,
+  parsePresetRules,
   parseRosterCsv,
   productionFileName,
   resolveZone,
@@ -137,6 +139,25 @@ describe('checkDesign — zones, technique, droits', () => {
     expect(codes).toEqual(expect.arrayContaining(['STROKE_TOO_THIN', 'NOT_CUTTABLE']));
   });
 
+  it('un profil atelier illisible ne désactive pas le contrôle du trait', () => {
+    const thin = backNumber(300, { content: { strokeMm: 1.5, colors: ['#FFFFFF'] } });
+    for (const minStrokeMm of [
+      { HEAT_TRANSFER_VINYL: -1 },
+      { HEAT_TRANSFER_VINYL: Number.NaN },
+      { HEAT_TRANSFER_VINYL: '0' as unknown as number },
+    ]) {
+      const codes = checkDesign({ ...base, elements: [thin], minStrokeMm }).map((i) => i.code);
+      expect(codes).toContain('STROKE_TOO_THIN');
+    }
+    const unreadable = backNumber(300, {
+      content: { strokeMm: Number.NaN, colors: ['#FFFFFF'] },
+    });
+    const issues = checkDesign({ ...base, elements: [unreadable] });
+    expect(issues).toEqual([
+      expect.objectContaining({ code: 'STROKE_TOO_THIN', message: expect.stringContaining('illisible') }),
+    ]);
+  });
+
   it('signale une image sous 300 dpi à taille réelle', () => {
     const img: Element = {
       zoneKey: 'back_sponsor',
@@ -248,6 +269,24 @@ describe('effectif (TEX-40, TEX-41)', () => {
     expect(rows[0]).toMatchObject({ displayName: 'DIALLO', number: '10', quantity: 2 });
   });
 
+  it('borne l’import CSV comme l’enregistrement direct (500 lignes, quantité, longueurs)', () => {
+    const header = 'nom,nom_imprime,numero,taille,poste,quantite\n';
+    const many = header + Array.from({ length: 501 }, (_, i) => `Joueur ${i},J${i},${i % 100},M,,1`).join('\n');
+    expect(parseRosterCsv(many).errors).toEqual([
+      'Effectif trop grand : 500 lignes maximum (501 reçues)',
+    ]);
+    expect(parseRosterCsv(`${header}A,A,1,M,,1001`).errors).toEqual([
+      'Ligne 2 : quantité invalide (1 à 1000)',
+    ]);
+    expect(parseRosterCsv(`${header}${'N'.repeat(121)},A,1,M,,1`).errors).toEqual([
+      'Ligne 2 : nom trop long (120 caractères, 40 imprimés)',
+    ]);
+    expect(parseRosterCsv(`${header}A,A,1234,M,,1`).errors).toEqual([
+      'Ligne 2 : numéro invalide (1 à 3 chiffres)',
+    ]);
+    expect(parseRosterCsv(`${header}A,A,1,M,,1000`).errors).toEqual([]);
+  });
+
   it('détecte doublons, numéros interdits et tailles inconnues', () => {
     const rows = [
       { playerName: 'A', displayName: 'A', number: '10', size: 'M' },
@@ -280,4 +319,45 @@ describe('effectif (TEX-40, TEX-41)', () => {
 
 it('contraste : blanc sur noir = 21:1', () => {
   expect(contrastRatio('#FFFFFF', '#000000')).toBeCloseTo(21, 0);
+});
+
+describe('relecture validée — contenu d’élément et préréglage', () => {
+  it('écarte les couleurs hors forme sans planter le contraste', () => {
+    expect(parseElementContent({ colors: ['#FFFFFF', 42, 'rouge', null] })).toEqual({
+      colors: ['#FFFFFF'],
+    });
+    expect(parseElementContent({ colors: { hex: '#FFFFFF' } })).toEqual({});
+    expect(parseElementContent(null)).toEqual({});
+    expect(parseElementContent('texte')).toEqual({});
+  });
+
+  it('signale toujours un trait illisible et une image sans largeur lisible', () => {
+    const content = parseElementContent({ strokeMm: 'fin', pixelWidth: 'large', source: 'web' });
+    expect(Number.isNaN(content.strokeMm)).toBe(true);
+    expect(content.pixelWidth).toBe(0);
+    expect(content.source).toBeUndefined();
+    const el: Element = { ...backNumber(200), kind: 'IMAGE', content };
+    const codes = checkDesign({ ...base, technique: 'DTF', elements: [el] }).map((i) => i.code);
+    expect(codes).toContain('STROKE_TOO_THIN');
+    expect(codes).toContain('LOW_RESOLUTION');
+  });
+
+  it('écarte les champs de préréglage hors forme, garde les valides', () => {
+    expect(parsePresetRules(null)).toBeNull();
+    expect(
+      parsePresetRules({
+        blocking: 'oui',
+        numbers: { back: { min: '200', max: 350 }, allowed: '10', maxColors: 2 },
+        names: { height: { min: 50 }, minGapAboveNumberMm: -5 },
+        adsGapFromNumbersMm: 50,
+        forbiddenStyles: 'RIBBON_3D',
+      }),
+    ).toEqual({
+      numbers: { back: { max: 350 }, maxColors: 2 },
+      names: { height: { min: 50 } },
+      adsGapFromNumbersMm: 50,
+    });
+    // Les préréglages livrés passent inchangés.
+    expect(parsePresetRules(preset('FOOTBALL_MEN'))).toEqual(preset('FOOTBALL_MEN'));
+  });
 });

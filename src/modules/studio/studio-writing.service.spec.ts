@@ -45,12 +45,14 @@ describe('Écriture magique — repli local', () => {
   });
 
   it('Groq configuré : réponse du modèle, provider groq', async () => {
-    const fetchMock = jest.fn(async () => ({
-      ok: true,
-      json: async () => ({
-        choices: [{ message: { content: JSON.stringify({ text: 'Texte réécrit.' }) } }],
-      }),
-    }));
+    const fetchMock = jest.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify({ text: 'Texte réécrit.' }) } }],
+          }),
+        ),
+    );
     const original = global.fetch;
     global.fetch = fetchMock as unknown as typeof fetch;
     try {
@@ -72,7 +74,7 @@ describe('Écriture magique — repli local', () => {
 
   it('Groq en échec : repli local étiqueté, pas d\u2019erreur', async () => {
     const original = global.fetch;
-    global.fetch = (async () => ({ ok: false, status: 429 })) as unknown as typeof fetch;
+    global.fetch = (async () => new Response(null, { status: 429 })) as unknown as typeof fetch;
     try {
       const result = await service({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'cle-test' }).write({
         action: 'title',

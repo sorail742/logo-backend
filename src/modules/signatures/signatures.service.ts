@@ -35,7 +35,12 @@ import {
   stampTerms,
   type SignatureData,
 } from './signature-data';
-import { SIGNATURE_INCLUDE, toSignatureDto } from './signature.presenter';
+import {
+  SIGNATURE_INCLUDE,
+  toSignatureDto,
+  toSignatureFileDto,
+  toSignatureHtmlDto,
+} from './signature.presenter';
 import {
   BatchSignaturesDto,
   CreateSignatureDto,
@@ -201,10 +206,10 @@ export class SignaturesService {
     const parsed = parseSignatureData(SignatureKind.EMAIL, signature.data);
     const data = parsed.data as EmailSignatureData;
     const brand = await this.brands.brand(signature.projectId, signature.id);
-    return {
+    return toSignatureHtmlDto({
       html: renderEmailSignature(emailTemplateKey(signature.template?.key), data, brand),
       text: renderEmailSignatureText(data, brand),
-    };
+    });
   }
 
   /** URL signée de courte durée du paraphe ou du cachet (PNG transparent et SVG, SIG-24). */
@@ -234,7 +239,11 @@ export class SignaturesService {
       this.storage.signedUrl(pngKey(signature.fileKey), { expiresIn, fileName: `${base}.png` }),
       this.storage.signedUrl(signature.fileKey, { expiresIn, fileName: `${base}.svg` }),
     ]);
-    return { url, svgUrl, expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString() };
+    return toSignatureFileDto({
+      url,
+      svgUrl,
+      expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(),
+    });
   }
 
   /**

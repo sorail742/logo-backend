@@ -5,6 +5,7 @@ import {
   parseMembersCsv,
   parsePublicBrand,
   parseSignatureData,
+  presentSignatureData,
   stampReviewTerms,
 } from './signature-data';
 
@@ -96,5 +97,43 @@ describe('slogans connus (SIG-04)', () => {
   it('slogan original accepté', () => {
     expect(closeKnownSlogan('Agir ensemble pour Kaloum')).toBeNull();
     expect(closeKnownSlogan('Le savoir au service de tous')).toBeNull();
+  });
+});
+
+describe('données de signature relues (affichage)', () => {
+  it('valides : normalisées par le schéma', () => {
+    expect(
+      presentSignatureData('EMAIL' as never, { fullName: '  Aïssatou Diallo ', phones: [' 621 '] }),
+    ).toMatchObject({ fullName: 'Aïssatou Diallo', phones: ['621'], socials: [] });
+    expect(
+      presentSignatureData('STAMP' as never, {
+        shape: 'oval',
+        ringText: 'KALOUM',
+        centerMode: 'title',
+        ink: 'red',
+      }),
+    ).toMatchObject({ shape: 'oval', ink: 'red', inkEffect: false });
+  });
+
+  it('corrompues : repli vide du type, jamais de cast', () => {
+    expect(presentSignatureData('EMAIL' as never, null)).toMatchObject({
+      fullName: '',
+      phones: [],
+      socials: [],
+    });
+    expect(presentSignatureData('STAMP' as never, { shape: 'triangle', ink: 'pink' })).toEqual({
+      shape: 'round',
+      ringText: '',
+      bottomText: '',
+      centerText: '',
+      centerMode: 'acronym',
+      ink: 'blue',
+      inkEffect: false,
+    });
+    expect(presentSignatureData('HANDWRITTEN' as never, 'texte')).toEqual({
+      text: '',
+      fontId: 'montserrat',
+      ink: 'blue',
+    });
   });
 });

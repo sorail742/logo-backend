@@ -5,6 +5,7 @@ import type { SloganGenerationInput } from '../../shared/ai-schemas';
 import { CREDIT_COSTS } from '../../shared/credit-costs';
 import { JobsService } from '../jobs/jobs.service';
 import { ModerationService } from '../moderation/moderation.service';
+import { toSloganDto } from './slogan.presenter';
 import { GenerateSlogansDto, UpdateSloganDto } from './slogans.dto';
 
 @Injectable()
@@ -61,12 +62,13 @@ export class SlogansService {
     });
   }
 
-  list(projectId: string) {
-    return this.prisma.slogan.findMany({
+  async list(projectId: string) {
+    const slogans = await this.prisma.slogan.findMany({
       where: { projectId },
       orderBy: [{ isChosen: 'desc' }, { isFavorite: 'desc' }, { createdAt: 'desc' }],
       take: 300,
     });
+    return slogans.map(toSloganDto);
   }
 
   async update(sloganId: string, dto: UpdateSloganDto) {
@@ -88,10 +90,11 @@ export class SlogansService {
           data: { isChosen: false },
         });
       }
-      return tx.slogan.update({
+      const updated = await tx.slogan.update({
         where: { id: sloganId },
         data: { ...dto, ...(dto.text !== undefined && { text: dto.text.trim() }) },
       });
+      return toSloganDto(updated);
     });
   }
 }

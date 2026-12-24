@@ -1,8 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { readLimitedJson } from '../../common/utils/limited-body.util';
 
 const IANA_BOOTSTRAP_URL = 'https://data.iana.org/rdap/dns.json';
 const BOOTSTRAP_TTL_MS = 24 * 3600_000;
 const LOOKUP_TIMEOUT_MS = 8000;
+/** Le fichier d'amorçage IANA fait quelques centaines de Ko ; au-delà, on garde l'ancienne table. */
+const MAX_BOOTSTRAP_BYTES = 2 * 1024 * 1024;
 
 export type RdapResult =
   { status: 'AVAILABLE' | 'TAKEN'; server: string } | { status: 'UNKNOWN'; reason: string };
@@ -31,6 +34,8 @@ export class RdapClient {
         headers: { Accept: 'application/rdap+json' },
         signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
       });
+      // Seul le statut compte : corps jamais lu, annulé pour libérer la connexion.
+      await res.body?.cancel().catch(() => undefined);
       if (res.status === 404) return { status: 'AVAILABLE', server };
       if (res.ok) return { status: 'TAKEN', server };
       return { status: 'UNKNOWN', reason: `Réponse ${res.status} du registre` };
@@ -48,7 +53,8 @@ export class RdapClient {
       const res = await fetch(IANA_BOOTSTRAP_URL, {
         signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
       });
-      const data = (await res.json()) as Bootstrap;
+      const data = (await readLimitedJson(res, MAX_BOOTSTRAP_BYTES)) as Bootstrap | null;
+      if (!data || !Array.isArray(data.services)) throw new Error('amorçage illisible');
       const servers = new Map<string, string>();
       for (const [tlds, urls] of data.services) {
         const url = urls.find((u) => u.startsWith('https://')) ?? urls[0];
