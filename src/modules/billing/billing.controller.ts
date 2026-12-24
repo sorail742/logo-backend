@@ -20,6 +20,8 @@ import { toLedgerDto, toPlanDto, toSubscriptionDto } from './billing.presenter';
 export class BillingController {
   /** Cache mémoire court des offres publiques : l'accueil et Tarifs lisent vite. */
   private plansCache: { at: number; etag: string; body: ReturnType<typeof toPlanDto>[] } | null = null;
+  /** Rechargement en cours partagé : une rafale de visites Tarifs ne lit la base qu'une fois. */
+  private plansLoading: Promise<void> | null = null;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -35,28 +37,37 @@ export class BillingController {
   ) {
     const now = Date.now();
     if (!this.plansCache || now - this.plansCache.at > 60_000) {
-      const plans = await this.prisma.plan.findMany({
-        where: { isActive: true },
-        orderBy: { priceGnf: 'asc' },
+      // Cache expiré et visites simultanées : un seul rechargement partagé,
+      // les autres attendent le même résultat au lieu de marteler la base.
+      this.plansLoading ??= (async () => {
+        const plans = await this.prisma.plan.findMany({
+          where: { isActive: true },
+          orderBy: { priceGnf: 'asc' },
+        });
+        // Montants en chaîne et droits bornés : rien d'autre ne sort (presenter).
+        const body = plans.map(toPlanDto);
+        const etag = `W/"${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 24)}"`;
+        this.plansCache = { at: Date.now(), etag, body };
+      })().finally(() => {
+        // Échec compris : la prochaine visite retentera proprement.
+        this.plansLoading = null;
       });
-      // Montants en chaîne et droits bornés : rien d'autre ne sort (presenter).
-      const body = plans.map(toPlanDto);
-      const etag = `W/"${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 24)}"`;
-      this.plansCache = { at: now, etag, body };
+      await this.plansLoading;
     }
-    res?.setHeader('ETag', this.plansCache.etag);
+    const cache = this.plansCache!;
+    res?.setHeader('ETag', cache.etag);
     // Comparaison faible RFC 9110 : liste, étoile et préfixe W/ acceptés,
     // comme les CDN et navigateurs renvoient réellement l'en-tête.
     const matches = (ifNoneMatch ?? '')
       .split(',')
       .map((tag) => tag.trim().replace(/^W\//, ''))
-      .some((tag) => tag === '*' || tag === this.plansCache!.etag.replace(/^W\//, ''));
+      .some((tag) => tag === '*' || tag === cache.etag.replace(/^W\//, ''));
     if (matches) {
       // Rien n'a changé : 304 sans corps, le navigateur garde sa copie.
       res?.status(304);
       return undefined;
     }
-    return this.plansCache.body;
+    return cache.body;
   }
 
   @ApiBearerAuth()
