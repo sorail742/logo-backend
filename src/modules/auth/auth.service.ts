@@ -31,6 +31,8 @@ interface ActionPayload {
 }
 
 const PENDING_TOTP_TTL_S = 600;
+/** Délai minimal entre deux e-mails de réinitialisation pour un même compte. */
+const RESET_MAIL_COOLDOWN_S = 60;
 /** Codes de secours à usage unique remis à l'activation de la 2FA (§14.1). */
 const BACKUP_CODE_COUNT = 10;
 /** Base 32 de Crockford : ni i, l, o, u, pour éviter les confusions à la saisie. */
@@ -166,6 +168,14 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email: email.toLowerCase() } });
     // Réponse identique que le compte existe ou non (pas d'énumération des comptes).
     if (!user || user.deletedAt || !user.email) return;
+    // Le throttle par IP ne suffit pas : sans délai par compte, des demandes
+    // répétées inondent la boîte du titulaire. Réponse toujours identique,
+    // aucun indice sur l'existence du compte ni sur le délai en cours.
+    // Redis indisponible : on envoie quand même, ne jamais enfermer dehors.
+    const allowed = await this.redis
+      .set(`reset-mail:${user.id}`, '1', 'EX', RESET_MAIL_COOLDOWN_S, 'NX')
+      .catch(() => 'OK' as const);
+    if (!allowed) return;
     await this.mail.sendPasswordReset(user.email, await this.actionToken(user, 'reset-password', '30m'));
   }
 
