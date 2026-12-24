@@ -23,14 +23,17 @@ export class ProjectsService {
   async list(workspaceId: string, userId: string, q: ListProjectsDto) {
     const where: Prisma.ProjectWhereInput = {
       workspaceId,
-      deletedAt: q.trash ? { not: null } : null,
+      // La corbeille ne montre que ce qui est encore restaurable : au-delà de
+      // 30 jours, la restauration répond « définitivement supprimé ».
+      deletedAt: q.trash ? { gte: new Date(Date.now() - TRASH_RETENTION_DAYS * 86_400_000) } : null,
       ...(q.type && { entityType: q.type }),
       ...(q.status && { status: q.status }),
       ...(q.q && { title: { contains: q.q, mode: 'insensitive' } }),
     };
     const rows = await this.prisma.project.findMany({
       where,
-      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      // Corbeille : le plus urgent d'abord, celui qui expire le plus tôt.
+      orderBy: q.trash ? [{ deletedAt: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }, { id: 'desc' }],
       include: PROJECT_INCLUDE,
       ...cursorArgs(q),
     });

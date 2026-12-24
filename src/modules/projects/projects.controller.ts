@@ -99,6 +99,7 @@ export class ProjectsController {
   }
 
   @Post('projects/:pid/restore')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('OWNER', { staff: 'ADMIN', includeDeleted: true })
   async restore(
     @Param('pid', ParseUUIDPipe) pid: string,
