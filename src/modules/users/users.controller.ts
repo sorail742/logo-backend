@@ -86,12 +86,14 @@ export class UsersController {
   }
 
   @Patch()
+  @Header('Cache-Control', 'private, no-store')
   update(@CurrentUser() user: AuthUser, @Body() dto: UpdateMeDto) {
     return this.users.update(user.id, dto);
   }
 
   @Delete()
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Header('Cache-Control', 'private, no-store')
   remove(@CurrentUser() user: AuthUser) {
     return this.users.softDelete(user.id);
   }
