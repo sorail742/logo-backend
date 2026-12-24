@@ -28,6 +28,11 @@ describe('BillingController.credits', () => {
     // Jamais de reste négatif, même si le comptage dépasse le quota.
     expect(result.freeToday.NAMES).toEqual({ quota: 3, used: 5, remaining: 0 });
     expect(result.freeToday.LOGOS).toEqual({ quota: 1, used: 0, remaining: 1 });
+    // Recharge au prochain minuit UTC : toujours dans les 24 prochaines heures.
+    const resetsIn = Date.parse(result.freeResetsAt) - Date.now();
+    expect(resetsIn).toBeGreaterThan(0);
+    expect(resetsIn).toBeLessThanOrEqual(86_400_000);
+    expect(result.freeResetsAt.endsWith('T00:00:00.000Z')).toBe(true);
     expect(groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({

@@ -88,6 +88,9 @@ export class BillingController {
     // avant de générer, plutôt que de découvrir le quota sur une erreur.
     const startOfDay = new Date();
     startOfDay.setUTCHours(0, 0, 0, 0);
+    // Recharge du quota gratuit : prochain minuit UTC, heure de Conakry.
+    // Le front l'affiche telle quelle, jamais une heure devinée côté client.
+    const freeResetsAt = new Date(startOfDay.getTime() + 86_400_000).toISOString();
     const kinds = Object.keys(FREE_DAILY_QUOTAS) as JobKind[];
     const used = await this.prisma.generationJob.groupBy({
       by: ['kind'],
@@ -115,6 +118,7 @@ export class BillingController {
       renewsAt: subscription?.currentPeriodEnd ?? null,
       subscription,
       freeToday,
+      freeResetsAt,
     };
   }
 

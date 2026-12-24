@@ -33,7 +33,7 @@ export class ProjectsService {
     const rows = await this.prisma.project.findMany({
       where,
       // Corbeille : le plus urgent d'abord, celui qui expire le plus tôt.
-      orderBy: q.trash ? [{ deletedAt: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }, { id: 'desc' }],
+      orderBy: q.trash ? [{ deletedAt: 'asc' }, { id: 'asc' }] : q.sort === 'name' ? [{ title: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }, { id: 'desc' }],
       include: PROJECT_INCLUDE,
       ...cursorArgs(q),
     });
