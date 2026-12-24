@@ -99,6 +99,7 @@ export class NamesController {
 
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @Post('public/names/try')
   @HttpCode(HttpStatus.OK)
   publicTry(@ClientIp() ip: string, @Body() dto: PublicNameTryDto) {
