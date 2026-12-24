@@ -58,4 +58,26 @@ describe('BillingController.plans', () => {
       expect.objectContaining({ code: 'FREE', priceGnf: '0', isActive: true }),
     ]);
   });
+
+  it('cache 60 s en mémoire et répond 304 si l ETag correspond', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'p1', code: 'FREE', name: 'Gratuit', priceGnf: 0n, interval: null,
+        monthlyCredits: 0, maxMembers: 1, features: [], isActive: true,
+      },
+    ]);
+    const controller = new BillingController({ plan: { findMany } } as never);
+    const headers: Record<string, string> = {};
+    const res = {
+      setHeader: (k: string, v: string) => { headers[k] = v; },
+      status: jest.fn(),
+    };
+    await controller.plans(undefined, res as never);
+    expect(headers.ETag).toMatch(/^W\/"[0-9a-f]{24}"$/);
+    const second = await controller.plans(headers.ETag, res as never);
+    expect(second).toBeUndefined();
+    expect(res.status).toHaveBeenCalledWith(304);
+    // Une seule lecture base pour les deux appels rapprochés.
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
 });
