@@ -39,10 +39,22 @@ export class NotificationsController {
 
   @Patch(':id/read')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Header('Cache-Control', 'private, no-store')
   async read(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     await this.prisma.notification.updateMany({
       where: { id, userId: user.id, readAt: null },
       data: { readAt: new Date() },
     });
+  }
+
+  /** Tout marquer comme lu : borné aux notifications non lues de l'utilisateur seul. */
+  @Patch('read-all')
+  @Header('Cache-Control', 'private, no-store')
+  async readAll(@CurrentUser() user: AuthUser) {
+    const { count } = await this.prisma.notification.updateMany({
+      where: { userId: user.id, readAt: null },
+      data: { readAt: new Date() },
+    });
+    return { updated: count };
   }
 }

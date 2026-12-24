@@ -6,6 +6,8 @@ import { WorkspacesController } from './workspaces.controller';
 describe('Cache-Control des réponses à jeton', () => {
   it.each([
     ['liste des invitations', WorkspacesController.prototype.invitations],
+    ['création d\'invitation', WorkspacesController.prototype.invite],
+    ['acceptation d\'invitation', WorkspacesController.prototype.accept],
     ['kit public', PublicKitController.prototype.get],
     ['BAT public', PublicProofController.prototype.get],
   ])('%s : private, no-store', (_label, handler) => {

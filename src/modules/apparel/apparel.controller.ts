@@ -182,6 +182,8 @@ export class PublicProofController {
 
   @Post(':token/approve')
   @HttpCode(HttpStatus.OK)
+  // Réponse d'approbation signée : jamais servie depuis un cache.
+  @Header('Cache-Control', 'private, no-store')
   approve(@Param('token') token: string, @Body() dto: ApproveProofDto, @ClientIp() ip: string) {
     return this.apparel.approveProof(token, dto.approverName, ip);
   }
