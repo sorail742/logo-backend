@@ -84,3 +84,42 @@ describe('BillingController.plans', () => {
     expect(await controller.plans('*', res as never)).toBeUndefined();
   });
 });
+
+describe('BillingController.plans rafale', () => {
+  it('visites simultanées sur cache expiré : une seule lecture base', async () => {
+    let release!: (rows: unknown[]) => void;
+    const findMany = jest.fn().mockReturnValue(
+      new Promise((resolve) => { release = resolve; }),
+    );
+    const controller = new BillingController({ plan: { findMany } } as never);
+    const pending = [controller.plans(), controller.plans(), controller.plans()];
+    release([
+      {
+        id: 'p1', code: 'FREE', name: 'Gratuit', priceGnf: 0n, interval: null,
+        monthlyCredits: 0, maxMembers: 1, features: [], isActive: true,
+      },
+    ]);
+    const results = await Promise.all(pending);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    for (const result of results) {
+      expect(result).toEqual([expect.objectContaining({ code: 'FREE' })]);
+    }
+  });
+
+  it('échec de rechargement : la visite suivante retente', async () => {
+    const findMany = jest.fn()
+      .mockRejectedValueOnce(new Error('base injoignable'))
+      .mockResolvedValue([
+        {
+          id: 'p1', code: 'FREE', name: 'Gratuit', priceGnf: 0n, interval: null,
+          monthlyCredits: 0, maxMembers: 1, features: [], isActive: true,
+        },
+      ]);
+    const controller = new BillingController({ plan: { findMany } } as never);
+    await expect(controller.plans()).rejects.toThrow('base injoignable');
+    await expect(controller.plans()).resolves.toEqual([
+      expect.objectContaining({ code: 'FREE' }),
+    ]);
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+});

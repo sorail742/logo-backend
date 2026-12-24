@@ -47,6 +47,14 @@ describe('essai public de noms', () => {
     expect(await validate(dto)).toHaveLength(0);
   });
 
+  it('refuse un secteur démesuré venu de la pilule accueil (borné à 120)', async () => {
+    const dto = plainToInstance(PublicNameTryDto, {
+      entityType: 'ASSOCIATION',
+      sector: 'x'.repeat(121),
+    });
+    expect((await validate(dto)).length).toBeGreaterThan(0);
+  });
+
   it('refuse un secteur fait seulement d’espaces, mission vide = absente', async () => {
     const dto = plainToInstance(PublicNameTryDto, {
       entityType: 'ASSOCIATION',
