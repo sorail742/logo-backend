@@ -16,4 +16,19 @@ describe('NamesController.publicTry', () => {
       value: 'private, no-store',
     });
   });
+
+  it('reste borné contre les rafales anonymes', () => {
+    // L'outil public est mis en avant sur le site : sans borne, une rafale
+    // anonyme épuiserait le quota du fournisseur IA pour tout le monde.
+    const limit = Reflect.getMetadata(
+      'THROTTLER:LIMITdefault',
+      NamesController.prototype.publicTry,
+    ) as number | undefined;
+    const ttl = Reflect.getMetadata(
+      'THROTTLER:TTLdefault',
+      NamesController.prototype.publicTry,
+    ) as number | undefined;
+    expect(limit).toBe(10);
+    expect(ttl).toBe(60_000);
+  });
 });
