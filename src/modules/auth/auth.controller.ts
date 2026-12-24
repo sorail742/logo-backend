@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Header,
   HttpCode,
   HttpStatus,
   NotImplementedException,
@@ -48,6 +49,7 @@ export class AuthController {
 
   @Public()
   @Post('register')
+  @Header('Cache-Control', 'private, no-store')
   async register(
     @Body() dto: RegisterDto,
     @Req() req: Request,
@@ -58,6 +60,7 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() dto: LoginDto,
@@ -69,6 +72,7 @@ export class AuthController {
 
   @Public()
   @Post('google')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async google(
     @Body() dto: GoogleLoginDto,
@@ -83,6 +87,7 @@ export class AuthController {
   @Public()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Post('refresh')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
@@ -92,6 +97,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Post('logout')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
@@ -102,6 +108,7 @@ export class AuthController {
 
   @Public()
   @Post('email/verify')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.NO_CONTENT)
   verifyEmail(@Body() dto: TokenDto) {
     return this.auth.verifyEmail(dto.token);
@@ -109,6 +116,7 @@ export class AuthController {
 
   @Public()
   @Post('password/forgot')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.ACCEPTED)
   async forgot(@Body() dto: ForgotPasswordDto) {
     await this.auth.forgotPassword(dto.email);
@@ -117,6 +125,7 @@ export class AuthController {
 
   @Public()
   @Post('password/reset')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.NO_CONTENT)
   reset(@Body() dto: ResetPasswordDto) {
     return this.auth.resetPassword(dto.token, dto.password);
@@ -124,6 +133,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Post('2fa/setup')
+  @Header('Cache-Control', 'private, no-store')
   async setupTotp(@CurrentUser() user: AuthUser) {
     const { secret, otpauthUrl } = await this.auth.setupTotp(user.id);
     return toTotpSetupDto(secret, otpauthUrl);
@@ -131,6 +141,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Post('2fa/verify')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async verifyTotp(
     @CurrentUser() user: AuthUser,
@@ -145,12 +156,14 @@ export class AuthController {
   /** CPT-03 (Devrait) : en attente du choix du prestataire SMS. */
   @Public()
   @Post('otp/request')
+  @Header('Cache-Control', 'private, no-store')
   otpRequest(@Body() _dto: OtpRequestDto) {
     throw new NotImplementedException('Connexion par SMS pas encore disponible');
   }
 
   @Public()
   @Post('otp/verify')
+  @Header('Cache-Control', 'private, no-store')
   otpVerify(@Body() _dto: OtpVerifyDto) {
     throw new NotImplementedException('Connexion par SMS pas encore disponible');
   }

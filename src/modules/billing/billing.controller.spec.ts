@@ -79,5 +79,8 @@ describe('BillingController.plans', () => {
     expect(res.status).toHaveBeenCalledWith(304);
     // Une seule lecture base pour les deux appels rapprochés.
     expect(findMany).toHaveBeenCalledTimes(1);
+    // Formes réelles des CDN : liste et étoile donnent aussi 304.
+    expect(await controller.plans(`"autre", ${headers.ETag}`, res as never)).toBeUndefined();
+    expect(await controller.plans('*', res as never)).toBeUndefined();
   });
 });
