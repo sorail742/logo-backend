@@ -1,4 +1,6 @@
-import { Controller, Get, Header, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { Controller, Get, Header, Headers, Param, ParseUUIDPipe, Query, Res } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { cursorArgs, CursorPaginationDto, toPage } from '../../common/dto/pagination.dto';
@@ -16,6 +18,9 @@ import { toLedgerDto, toPlanDto, toSubscriptionDto } from './billing.presenter';
 @ApiTags('billing')
 @Controller()
 export class BillingController {
+  /** Cache mémoire court des offres publiques : l'accueil et Tarifs lisent vite. */
+  private plansCache: { at: number; etag: string; body: ReturnType<typeof toPlanDto>[] } | null = null;
+
   constructor(private readonly prisma: PrismaService) {}
 
   @Public()
@@ -24,13 +29,28 @@ export class BillingController {
   // Offres publiques identiques pour tous : cache court partagé, la page
   // Tarifs et les moteurs lisent vite sans marteler la base.
   @Header('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600')
-  async plans() {
-    const plans = await this.prisma.plan.findMany({
-      where: { isActive: true },
-      orderBy: { priceGnf: 'asc' },
-    });
-    // Montants en chaîne et droits bornés : rien d'autre ne sort (presenter).
-    return plans.map(toPlanDto);
+  async plans(
+    @Headers('if-none-match') ifNoneMatch?: string,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const now = Date.now();
+    if (!this.plansCache || now - this.plansCache.at > 60_000) {
+      const plans = await this.prisma.plan.findMany({
+        where: { isActive: true },
+        orderBy: { priceGnf: 'asc' },
+      });
+      // Montants en chaîne et droits bornés : rien d'autre ne sort (presenter).
+      const body = plans.map(toPlanDto);
+      const etag = `W/"${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 24)}"`;
+      this.plansCache = { at: now, etag, body };
+    }
+    res?.setHeader('ETag', this.plansCache.etag);
+    if (ifNoneMatch === this.plansCache.etag) {
+      // Rien n'a changé : 304 sans corps, le navigateur garde sa copie.
+      res?.status(304);
+      return undefined;
+    }
+    return this.plansCache.body;
   }
 
   @ApiBearerAuth()
