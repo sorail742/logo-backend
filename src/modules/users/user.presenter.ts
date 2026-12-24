@@ -26,9 +26,38 @@ const text = (value: unknown, max: number) =>
 const nullableText = (value: unknown, max: number) =>
   typeof value === 'string' && value.length <= max ? value : null;
 
+const HEALTH_CHECKS = ['name', 'contact', 'verified', 'totp', 'avatar'] as const;
+
+/**
+ * Santé du compte calculée côté serveur depuis les champs relus : le front
+ * affiche l'anneau et la liste sans jamais inventer un score. Chaque contrôle
+ * vaut une part égale ; `missing` ne contient que les clés connues.
+ */
+export function accountHealth(dto: {
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  emailVerifiedAt: unknown;
+  totpEnabled: boolean;
+  avatarUrl: string | null;
+}) {
+  const done: Record<(typeof HEALTH_CHECKS)[number], boolean> = {
+    name: dto.fullName.trim().length >= 2,
+    contact: Boolean(dto.email || dto.phone),
+    verified: dto.emailVerifiedAt instanceof Date || typeof dto.emailVerifiedAt === 'string',
+    totp: dto.totpEnabled,
+    avatar: Boolean(dto.avatarUrl),
+  };
+  const missing = HEALTH_CHECKS.filter((key) => !done[key]);
+  return {
+    score: Math.round(((HEALTH_CHECKS.length - missing.length) / HEALTH_CHECKS.length) * 100),
+    missing,
+  };
+}
+
 export function toUserDto(row: Prisma.UserGetPayload<{ select: typeof USER_SELECT }>) {
   const user = row as unknown as Record<string, unknown>;
-  return {
+  const dto = {
     id: text(user.id, 80),
     email: nullableText(user.email, 254),
     phone: nullableText(user.phone, 30),
@@ -54,6 +83,7 @@ export function toUserDto(row: Prisma.UserGetPayload<{ select: typeof USER_SELEC
         ? row.createdAt
         : null,
   };
+  return { ...dto, accountHealth: accountHealth(dto) };
 }
 
 const record = (value: unknown): Record<string, unknown> =>
