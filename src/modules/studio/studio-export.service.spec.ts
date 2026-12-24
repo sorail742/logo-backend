@@ -145,4 +145,76 @@ describe('Export Studio — sélection, pages masquées, notes', () => {
       'Aucune page visible à exporter',
     );
   });
+
+  it('audio : une page avec voix off part en ZIP, piste et manifeste joints', async () => {
+    const withAudio = designDocSchema.parse({
+      version: 1,
+      width: 1080,
+      height: 1080,
+      pages: [{ id: 'p1', background: { type: 'solid', color: '#ffffff' }, elements: [] }],
+      audio: [
+        {
+          id: 'a1',
+          name: 'Voix off',
+          kind: 'voice',
+          src: 'data:audio/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibQ==',
+          durationSec: 8,
+          volume: 1,
+          pageId: 'p1',
+        },
+      ],
+    });
+    const file = await buildStudioExport(withAudio, 'Affiche', input({ pages: [0] }));
+    expect(file.fileName).toBe('affiche-svg.zip');
+    expect(file.audioTracks).toBe(1);
+    const names = file.data.toString('latin1');
+    expect(names).toContain('audio/affiche-audio-1.webm');
+    expect(names).toContain('audio.txt');
+  });
+
+  it('vidéo : une page avec clip part en ZIP, clip et manifeste timeline joints', async () => {
+    const withVideo = designDocSchema.parse({
+      version: 1,
+      width: 1080,
+      height: 1080,
+      pages: [
+        {
+          id: 'p1',
+          durationSec: 9,
+          background: { type: 'solid', color: '#ffffff' },
+          elements: [
+            {
+              id: 'v1',
+              type: 'video',
+              name: 'Devanture',
+              src: 'data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibQ==',
+              naturalWidth: 1280,
+              naturalHeight: 720,
+              durationSec: 14,
+              fit: 'cover',
+              volume: 0.8,
+              loop: true,
+              startSec: 2,
+              endSec: 11,
+              x: 60,
+              y: 60,
+              width: 960,
+              height: 540,
+              rotation: 0,
+              opacity: 1,
+            },
+          ],
+        },
+      ],
+    });
+    const file = await buildStudioExport(withVideo, 'Affiche', input({ pages: [0] }));
+    expect(file.fileName).toBe('affiche-svg.zip');
+    expect(file.videoClips).toBe(1);
+    const names = file.data.toString('latin1');
+    expect(names).toContain('video/affiche-video-1.webm');
+    expect(names).toContain('video.txt');
+    // PDF visuel : aucun clip joint, dit par le compteur.
+    const pdf = await buildStudioExport(withVideo, 'Affiche', input({ format: 'pdf', pages: [0] }));
+    expect(pdf.videoClips).toBe(0);
+  });
 });

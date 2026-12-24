@@ -1,8 +1,13 @@
 import { renderDesignPage } from './design';
 import {
+  audioExtension,
   designDocSchema,
   designNotesText,
+  exportableAudio,
   exportablePageIndices,
+  exportableVideos,
+  pageDuration,
+  videoExtension,
   type DesignDoc,
 } from './design-doc';
 
@@ -174,5 +179,116 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
     expect(text).toContain('Conclure');
     expect(text).not.toContain('Brouillon interne');
     expect(designNotesText(parsed, [])).toBe('');
+  });
+
+  it('audio : voix off de page et musique globale bornées, jamais une page absente', () => {
+    const voice = {
+      id: 'a1',
+      name: 'Voix off couverture',
+      kind: 'voice',
+      src: 'data:audio/webm;codecs=opus;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibQ==',
+      durationSec: 12.5,
+      volume: 0.8,
+      pageId: 'p1',
+      startSec: 1,
+      endSec: 10,
+    };
+    const music = {
+      id: 'a2',
+      name: 'Musique de fond',
+      kind: 'music',
+      src: 'data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMA==',
+      durationSec: 60,
+      volume: 0.4,
+      loop: true,
+    };
+    const parsed = designDocSchema.parse(doc({ audio: [voice, music] }));
+    expect(parsed.audio).toHaveLength(2);
+    expect(audioExtension(parsed.audio![0])).toBe('webm');
+    expect(audioExtension(parsed.audio![1])).toBe('mp3');
+    // Export page 1 : voix off + musique ; page 3 seule : musique seulement.
+    expect(exportableAudio(parsed, [0]).map((t) => t.id)).toEqual(['a1', 'a2']);
+    expect(exportableAudio(parsed, [2]).map((t) => t.id)).toEqual(['a2']);
+    for (const bad of [
+      { ...voice, pageId: 'absente' },
+      { ...voice, src: 'data:text/html;base64,PHNjcmlwdD4=' },
+      { ...voice, volume: 2 },
+      { ...voice, startSec: 11, endSec: 5 },
+      { ...voice, durationSec: 900 },
+    ]) {
+      expect(designDocSchema.safeParse(doc({ audio: [bad] })).success).toBe(false);
+    }
+    expect(designDocSchema.safeParse(doc({ audio: [voice, voice] })).success).toBe(false);
+    expect(
+      designDocSchema.safeParse(
+        doc({ audio: Array.from({ length: 7 }, (_, i) => ({ ...music, id: `m${i}` })) }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it('vidéo : clip borné, rognage cohérent, timeline et affiche au rendu', () => {
+    const clip = {
+      id: 'v1',
+      type: 'video',
+      name: 'Devanture',
+      src: 'data:video/mp4;base64,AAAAIGZ0eXBpc29t',
+      poster: PNG_1PX,
+      naturalWidth: 1280,
+      naturalHeight: 720,
+      durationSec: 14,
+      fit: 'cover',
+      radius: 24,
+      volume: 0.8,
+      loop: true,
+      startSec: 2,
+      endSec: 11,
+      x: 60,
+      y: 60,
+      width: 960,
+      height: 540,
+      rotation: 0,
+      opacity: 1,
+    };
+    const withClip = (elements: unknown[], patch: Record<string, unknown> = {}) => ({
+      version: 1,
+      width: 1080,
+      height: 1080,
+      pages: [
+        {
+          id: 'p1',
+          background: { type: 'solid', color: '#ffffff' },
+          elements,
+          ...patch,
+        },
+      ],
+    });
+    const parsed = designDocSchema.parse(withClip([clip]));
+    expect(exportableVideos(parsed, [0]).map(({ el }) => el.id)).toEqual(['v1']);
+    expect(exportableVideos(parsed, [])).toEqual([]);
+    expect(videoExtension(parsed.pages[0].elements[0] as never)).toBe('mp4');
+    // Timeline : durée du clip rogné sans réglage, durée réglée sinon, 5 s à vide.
+    expect(pageDuration(parsed.pages[0])).toBe(9);
+    expect(pageDuration(designDocSchema.parse(withClip([clip], { durationSec: 20 })).pages[0])).toBe(20);
+    expect(pageDuration(designDocSchema.parse(withClip([])).pages[0])).toBe(5);
+    // Rendu serveur : affiche et pastille, jamais le fichier vidéo dans le SVG.
+    const svg = renderDesignPage(parsed, 0, {});
+    expect(svg).toContain(PNG_1PX);
+    expect(svg).not.toContain('data:video');
+    for (const bad of [
+      { ...clip, src: 'data:text/html;base64,PHNjcmlwdD4=' },
+      { ...clip, src: 'data:video/quicktime;base64,AAAA' },
+      { ...clip, volume: 2 },
+      { ...clip, startSec: 12, endSec: 5 },
+      { ...clip, durationSec: 900 },
+      { ...clip, poster: 'data:text/html;base64,PHNjcmlwdD4=' },
+    ]) {
+      expect(designDocSchema.safeParse(withClip([bad])).success).toBe(false);
+    }
+    expect(
+      designDocSchema.safeParse(
+        withClip(Array.from({ length: 5 }, (_, i) => ({ ...clip, id: `v${i}` }))),
+      ).success,
+    ).toBe(false);
+    expect(designDocSchema.safeParse(withClip([], { durationSec: 500 })).success).toBe(false);
   });
 });

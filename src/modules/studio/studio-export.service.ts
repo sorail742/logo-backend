@@ -5,9 +5,14 @@ import { StorageService } from '../../common/storage/storage.service';
 import { slugify } from '../../common/utils/slug.util';
 import { renderDesignPage } from '../../render/design';
 import {
+  audioExtension,
   designDocSchema,
   designNotesText,
+  exportableAudio,
   exportablePageIndices,
+  exportableVideos,
+  pageDuration,
+  videoExtension,
   type DesignDoc,
 } from '../../render/design-doc';
 import { designToPdf } from '../../render/design-pdf';
@@ -25,6 +30,10 @@ export interface StudioExportResult {
   pages: number;
   /** Pages de notes jointes (PDF) ou 1 si notes.txt est dans le ZIP, sinon 0. */
   notesPages?: number;
+  /** Pistes audio jointes au ZIP (voix off, musique, sons). */
+  audioTracks?: number;
+  /** Clips vidéo joints au ZIP. */
+  videoClips?: number;
   expiresAt: string;
 }
 
@@ -34,6 +43,8 @@ export interface StudioExportFile {
   mimeType: string;
   pages: number;
   notesPages: number;
+  audioTracks: number;
+  videoClips: number;
 }
 
 /**
@@ -71,6 +82,9 @@ export async function buildStudioExport(
       mimeType: 'application/pdf',
       pages: pages.length,
       notesPages,
+      // Le PDF est visuel : audio et vidéo voyagent dans les exports ZIP et la présentation.
+      audioTracks: 0,
+      videoClips: 0,
     };
   }
 
@@ -83,13 +97,17 @@ export async function buildStudioExport(
     return svgToJpeg(svg, { size, quality: input.quality ?? 92 });
   };
 
-  if (pages.length === 1 && !notes) {
+  const audio = exportableAudio(doc, pages);
+  const videos = exportableVideos(doc, pages);
+  if (pages.length === 1 && !notes && !audio.length && !videos.length) {
     return {
       data: renderPage(pages[0]),
       fileName: `${slug}.${extension}`,
       mimeType: input.format === 'jpg' ? 'image/jpeg' : 'image/svg+xml',
       pages: 1,
       notesPages: 0,
+      audioTracks: 0,
+      videoClips: 0,
     };
   }
   const entries: ZipEntry[] = pages.map((index) => ({
@@ -97,12 +115,51 @@ export async function buildStudioExport(
     data: renderPage(index),
   }));
   if (notes) entries.push({ path: `${slug}/notes.txt`, data: notes });
+  // Audio joint tel quel (décodé de la data URL bornée) + manifeste lisible :
+  // nom, type, page, volume et rognage, pour remonter la voix off ailleurs.
+  const manifest: string[] = [];
+  audio.forEach((track, i) => {
+    const file = `${slug}-audio-${i + 1}.${audioExtension(track)}`;
+    entries.push({
+      path: `${slug}/audio/${file}`,
+      data: Buffer.from(track.src.split(',')[1] ?? '', 'base64'),
+    });
+    const page = track.pageId ? doc.pages.findIndex((pg) => pg.id === track.pageId) + 1 : 0;
+    manifest.push(
+      `${file} — ${track.name} (${track.kind}${page ? `, page ${page}` : ', toute la création'}, ` +
+        `volume ${Math.round(track.volume * 100)} %${track.muted ? ', muet' : ''}${track.loop ? ', boucle' : ''}, ` +
+        `${(track.startSec ?? 0).toFixed(1)} s à ${(track.endSec ?? track.durationSec).toFixed(1)} s)`,
+    );
+  });
+  if (manifest.length) entries.push({ path: `${slug}/audio.txt`, data: `${manifest.join('\n')}\n` });
+  // Vidéo jointe telle quelle (décodée de la data URL bornée) + manifeste
+  // avec la timeline, pour remonter le montage ailleurs.
+  if (videos.length) {
+    const videoManifest: string[] = [
+      `Timeline : ${pages.map((i) => `page ${i + 1} ${pageDuration(doc.pages[i]).toFixed(1)} s`).join(', ')}`,
+    ];
+    videos.forEach(({ el, pageIndex }, i) => {
+      const file = `${slug}-video-${i + 1}.${videoExtension(el)}`;
+      entries.push({
+        path: `${slug}/video/${file}`,
+        data: Buffer.from(el.src.split(',')[1] ?? '', 'base64'),
+      });
+      videoManifest.push(
+        `${file} — ${el.name ?? 'Clip'} (page ${pageIndex + 1}, ` +
+          `volume ${Math.round(el.volume * 100)} %${el.muted ? ', muet' : ''}${el.loop ? ', boucle' : ''}, ` +
+          `${(el.startSec ?? 0).toFixed(1)} s à ${(el.endSec ?? el.durationSec).toFixed(1)} s)`,
+      );
+    });
+    entries.push({ path: `${slug}/video.txt`, data: `${videoManifest.join('\n')}\n` });
+  }
   return {
     data: createZip(entries),
     fileName: `${slug}-${extension}.zip`,
     mimeType: 'application/zip',
     pages: pages.length,
     notesPages: notes ? 1 : 0,
+    audioTracks: audio.length,
+    videoClips: videos.length,
   };
 }
 
@@ -148,6 +205,8 @@ export class StudioExportService {
       sizeBytes: file.data.length,
       pages: file.pages,
       notesPages: file.notesPages,
+      audioTracks: file.audioTracks,
+      videoClips: file.videoClips,
       expiresAt: new Date(Date.now() + EXPORT_RETENTION_DAYS * 86_400_000).toISOString(),
     };
     await this.prisma.generationJob.update({

@@ -12,6 +12,14 @@ export const MAX_ELEMENTS_PER_PAGE = 300;
 export const MAX_IMAGE_BYTES = 4_000_000;
 /** Taille d'un SVG intégré (logo, cachet, illustration). */
 export const MAX_SVG_BYTES = 500_000;
+/** Pistes audio du document (voix off, musique, sons), incluses sans mur payant. */
+export const MAX_AUDIO_TRACKS = 6;
+/** Taille d'une piste audio intégrée (data URL), bornée des deux côtés. */
+export const MAX_AUDIO_BYTES = 3_000_000;
+/** Clips vidéo du document, inclus sans mur payant. */
+export const MAX_VIDEO_CLIPS = 4;
+/** Taille d'un clip vidéo intégré (data URL), bornée des deux côtés. */
+export const MAX_VIDEO_BYTES = 6_000_000;
 /** Taille maximale d'un document sérialisé. */
 export const MAX_DOC_BYTES = 14_000_000;
 
@@ -280,6 +288,38 @@ const imageSchema = z.object({
   alt: z.string().max(300).optional(),
 });
 
+const VIDEO_DATA_URL = /^data:video\/(mp4|webm)(?:;codecs=[\w.,-]+)?;base64,[A-Za-z0-9+/=]+$/;
+
+/**
+ * Clip vidéo façon Canva, inclus : importé sur la page, lu dans le canevas et
+ * en présentation, rognage, volume, silence et boucle bornés. L'affiche
+ * capturée à l'import sert aux rendus image et PDF ; le fichier voyage dans
+ * les exports ZIP, jamais intégré au SVG ou au PDF.
+ */
+const videoSchema = z.object({
+    ...base,
+    type: z.literal('video'),
+    src: z
+      .string()
+      .max(MAX_VIDEO_BYTES * 1.4)
+      .regex(VIDEO_DATA_URL, 'Vidéo attendue en MP4 ou WebM intégré'),
+    poster: z
+      .string()
+      .max(800_000)
+      .regex(IMAGE_DATA_URL, 'Affiche attendue en PNG ou JPEG intégré')
+      .optional(),
+    naturalWidth: size,
+    naturalHeight: size,
+    durationSec: num(0.1, 600),
+    fit: z.enum(['cover', 'contain']),
+    radius: num(0, 100_000).optional(),
+    volume: num(0, 1),
+    muted: z.boolean().optional(),
+    loop: z.boolean().optional(),
+    startSec: num(0, 600).optional(),
+    endSec: num(0, 600).optional(),
+  });
+
 const svgSchema = z.object({
   ...base,
   type: z.literal('svg'),
@@ -292,6 +332,7 @@ export const elementSchema = z.discriminatedUnion('type', [
   shapeSchema,
   iconSchema,
   imageSchema,
+  videoSchema,
   svgSchema,
 ]);
 
@@ -304,9 +345,97 @@ export const pageSchema = z.object({
   locked: z.boolean().optional(),
   /** Notes du présentateur pour cette page (exportées seulement sur demande). */
   notes: z.string().max(2000).optional(),
+  /** Durée de la page dans la timeline vidéo, en secondes. */
+  durationSec: num(1, 120).optional(),
   background: paintSchema,
   elements: z.array(elementSchema).max(MAX_ELEMENTS_PER_PAGE),
 });
+
+const AUDIO_DATA_URL =
+  /^data:audio\/(mpeg|mp4|ogg|webm|wav|x-wav)(?:;codecs=[\w.-]+)?;base64,[A-Za-z0-9+/=]+$/;
+
+/**
+ * Piste audio façon Canva, incluse : voix off enregistrée, musique ou son
+ * importé, attachée à une page (voix off de la page) ou à toute la création
+ * (musique de fond). Volume, boucle, silence et rognage début/fin bornés ;
+ * jouée en présentation, jointe aux exports ZIP, jamais rendue dans l'image.
+ */
+export const audioTrackSchema = z
+  .object({
+    id: z.string().regex(/^[\w-]{1,40}$/),
+    name: z.string().trim().min(1).max(120),
+    kind: z.enum(['voice', 'music', 'sound']),
+    src: z
+      .string()
+      .max(MAX_AUDIO_BYTES * 1.4)
+      .regex(AUDIO_DATA_URL, 'Audio attendu en MP3, M4A, OGG, WebM ou WAV intégré'),
+    durationSec: num(0.1, 600),
+    volume: num(0, 1),
+    muted: z.boolean().optional(),
+    loop: z.boolean().optional(),
+    /** Page de la voix off ; absent = toute la création. */
+    pageId: z.string().regex(/^[\w-]{1,40}$/).optional(),
+    /** Rognage : début et fin en secondes dans la piste. */
+    startSec: num(0, 600).optional(),
+    endSec: num(0, 600).optional(),
+  })
+  .refine((t) => (t.startSec ?? 0) < t.durationSec, 'Début de rognage après la fin de la piste')
+  .refine(
+    (t) => t.endSec === undefined || (t.endSec > (t.startSec ?? 0) && t.endSec <= t.durationSec + 0.5),
+    'Fin de rognage incohérente',
+  );
+export type AudioTrack = z.infer<typeof audioTrackSchema>;
+
+/** Extension de fichier d'une piste, d'après son type intégré. */
+export function audioExtension(track: Pick<AudioTrack, 'src'>): string {
+  const mime = /^data:audio\/([\w-]+)/.exec(track.src)?.[1];
+  return { mpeg: 'mp3', mp4: 'm4a', ogg: 'ogg', webm: 'webm', wav: 'wav', 'x-wav': 'wav' }[
+    mime ?? ''
+  ] ?? 'audio';
+}
+
+/** Pistes jointes à un export : celles des pages exportées et les globales. */
+export function exportableAudio(doc: DesignDoc, pages: number[]): AudioTrack[] {
+  const pageIds = new Set(pages.map((i) => doc.pages[i]?.id));
+  return (doc.audio ?? []).filter((t) => !t.pageId || pageIds.has(t.pageId));
+}
+
+/** Extension de fichier d'un clip, d'après son type intégré. */
+export function videoExtension(el: Pick<VideoElement, 'src'>): string {
+  return el.src.startsWith('data:video/webm') ? 'webm' : 'mp4';
+}
+
+/** Clips joints à un export : ceux des pages exportées, visibles seulement. */
+export function exportableVideos(
+  doc: DesignDoc,
+  pages: number[],
+): { el: VideoElement; pageIndex: number }[] {
+  const wanted = new Set(pages);
+  return doc.pages.flatMap((page, pageIndex) =>
+    wanted.has(pageIndex)
+      ? page.elements
+          .filter((el): el is VideoElement => el.type === 'video' && !el.hidden)
+          .map((el) => ({ el, pageIndex }))
+      : [],
+  );
+}
+
+/**
+ * Durée d'une page dans la timeline : celle réglée, sinon le plus long clip
+ * rogné de la page, sinon 5 s. Même règle que le front (lib/studio/video.ts).
+ */
+export function pageDuration(page: DesignPage): number {
+  if (page.durationSec) return Math.min(120, Math.max(1, page.durationSec));
+  const clips = page.elements.filter(
+    (el): el is VideoElement => el.type === 'video' && !el.hidden,
+  );
+  if (clips.length)
+    return Math.min(
+      120,
+      Math.max(...clips.map((el) => Math.max(0.1, (el.endSec ?? el.durationSec) - (el.startSec ?? 0)))),
+    );
+  return 5;
+}
 
 export const designDocSchema = z.object({
   version: z.literal(1),
@@ -317,6 +446,40 @@ export const designDocSchema = z.object({
     .nullable()
     .optional(),
   pages: z.array(pageSchema).min(1).max(MAX_PAGES),
+  /** Pistes audio (voix off, musique, sons), 6 au plus. */
+  audio: z.array(audioTrackSchema).max(MAX_AUDIO_TRACKS).optional(),
+}).superRefine((doc, ctx) => {
+  const pageIds = new Set(doc.pages.map((page) => page.id));
+  const seen = new Set<string>();
+  const clips = doc.pages.flatMap((page) =>
+    page.elements.filter((el) => el.type === 'video'),
+  );
+  for (const clip of clips) {
+    if (clip.type !== 'video') continue;
+    const coherent =
+      (clip.startSec ?? 0) < clip.durationSec &&
+      (clip.endSec === undefined ||
+        (clip.endSec > (clip.startSec ?? 0) && clip.endSec <= clip.durationSec + 0.5));
+    if (!coherent) {
+      ctx.addIssue({ code: 'custom', path: ['pages'], message: 'Rognage de clip incohérent' });
+    }
+  }
+  if (clips.length > MAX_VIDEO_CLIPS) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pages'],
+      message: `Trop de clips vidéo : ${MAX_VIDEO_CLIPS} au plus par création`,
+    });
+  }
+  for (const track of doc.audio ?? []) {
+    if (seen.has(track.id)) {
+      ctx.addIssue({ code: 'custom', path: ['audio'], message: 'Piste audio en double' });
+    }
+    seen.add(track.id);
+    if (track.pageId && !pageIds.has(track.pageId)) {
+      ctx.addIssue({ code: 'custom', path: ['audio'], message: 'Piste audio sur une page absente' });
+    }
+  }
 });
 
 export type DesignDoc = z.infer<typeof designDocSchema>;
@@ -331,6 +494,7 @@ export function listMarkerGlyph(marker: ListMarker, index: number) {
 }
 export type ShapeElement = z.infer<typeof shapeSchema>;
 export type ImageElement = z.infer<typeof imageSchema>;
+export type VideoElement = z.infer<typeof videoSchema>;
 export type SvgElement = z.infer<typeof svgSchema>;
 export type IconElement = z.infer<typeof iconSchema>;
 
