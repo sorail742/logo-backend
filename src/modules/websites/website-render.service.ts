@@ -1,12 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { StorageService } from '../../common/storage/storage.service';
 import type { Env } from '../../config/env';
 import type { BrandAssets } from '../../render/compose';
-import { closestWeight, FONTS_DIR, getFont, isLibraryFont } from '../../render/fonts';
+import { closestWeight, fontFilePath, getFont, isLibraryFont } from '../../render/fonts';
 import { brandAssets, type LogoSource } from '../../render/logo-assets';
 import { MOCKUP_SCENES, mockupSvg } from '../../render/mockups';
 import { svgToJpeg, svgToPng } from '../../render/raster';
@@ -283,7 +282,7 @@ export class WebsiteRenderService {
     const fontFiles = await Promise.all(
       [...fonts].map(async ([path, file]) => ({
         path,
-        data: await readFile(join(FONTS_DIR, file)),
+        data: await readFile(fontFilePath(file)),
       })),
     );
     const mediaFiles = await Promise.all(

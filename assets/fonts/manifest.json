@@ -742,7 +742,7 @@
   {
     "id": "barlow-condensed",
     "name": "Barlow Condensed",
-    "category": "display",
+    "category": "condensed",
     "weights": [
       400,
       600,
@@ -941,7 +941,7 @@
   {
     "id": "teko",
     "name": "Teko",
-    "category": "display",
+    "category": "condensed",
     "weights": [
       400,
       600,
@@ -1210,6 +1210,1020 @@
       "400": [
         "kaushan-script-latin-400-normal.woff",
         "kaushan-script-latin-ext-400-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "figtree",
+    "name": "Figtree",
+    "category": "sans",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/figtree@5.3.0",
+    "ascent": 0.95,
+    "descent": 0.25,
+    "files": {
+      "400": [
+        "figtree-latin-400-normal.woff",
+        "figtree-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "figtree-latin-600-normal.woff",
+        "figtree-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "figtree-latin-700-normal.woff",
+        "figtree-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "figtree-latin-800-normal.woff",
+        "figtree-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "public-sans",
+    "name": "Public Sans",
+    "category": "sans",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/public-sans@5.3.0",
+    "ascent": 0.95,
+    "descent": 0.225,
+    "files": {
+      "400": [
+        "public-sans-latin-400-normal.woff",
+        "public-sans-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "public-sans-latin-600-normal.woff",
+        "public-sans-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "public-sans-latin-700-normal.woff",
+        "public-sans-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "public-sans-latin-800-normal.woff",
+        "public-sans-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "karla",
+    "name": "Karla",
+    "category": "sans",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/karla@5.3.0",
+    "ascent": 0.917,
+    "descent": 0.252,
+    "files": {
+      "400": [
+        "karla-latin-400-normal.woff",
+        "karla-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "karla-latin-600-normal.woff",
+        "karla-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "karla-latin-700-normal.woff",
+        "karla-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "karla-latin-800-normal.woff",
+        "karla-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "mulish",
+    "name": "Mulish",
+    "category": "sans",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/mulish@5.3.0",
+    "ascent": 1.005,
+    "descent": 0.25,
+    "files": {
+      "400": [
+        "mulish-latin-400-normal.woff",
+        "mulish-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "mulish-latin-600-normal.woff",
+        "mulish-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "mulish-latin-700-normal.woff",
+        "mulish-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "mulish-latin-800-normal.woff",
+        "mulish-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "lexend",
+    "name": "Lexend",
+    "category": "sans",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/lexend@5.3.0",
+    "ascent": 1,
+    "descent": 0.25,
+    "files": {
+      "400": [
+        "lexend-latin-400-normal.woff",
+        "lexend-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "lexend-latin-600-normal.woff",
+        "lexend-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "lexend-latin-700-normal.woff",
+        "lexend-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "lexend-latin-800-normal.woff",
+        "lexend-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "sora",
+    "name": "Sora",
+    "category": "sans",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/sora@5.3.0",
+    "ascent": 0.97,
+    "descent": 0.29,
+    "files": {
+      "400": [
+        "sora-latin-400-normal.woff",
+        "sora-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "sora-latin-600-normal.woff",
+        "sora-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "sora-latin-700-normal.woff",
+        "sora-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "sora-latin-800-normal.woff",
+        "sora-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "urbanist",
+    "name": "Urbanist",
+    "category": "sans",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/urbanist@5.3.0",
+    "ascent": 0.95,
+    "descent": 0.25,
+    "files": {
+      "400": [
+        "urbanist-latin-400-normal.woff",
+        "urbanist-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "urbanist-latin-600-normal.woff",
+        "urbanist-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "urbanist-latin-700-normal.woff",
+        "urbanist-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "urbanist-latin-800-normal.woff",
+        "urbanist-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "lato",
+    "name": "Lato",
+    "category": "sans",
+    "weights": [
+      400,
+      700,
+      900
+    ],
+    "license": "OFL",
+    "source": "@fontsource/lato@5.3.0",
+    "ascent": 0.987,
+    "descent": 0.213,
+    "files": {
+      "400": [
+        "lato-latin-400-normal.woff",
+        "lato-latin-ext-400-normal.woff"
+      ],
+      "700": [
+        "lato-latin-700-normal.woff",
+        "lato-latin-ext-700-normal.woff"
+      ],
+      "900": [
+        "lato-latin-900-normal.woff",
+        "lato-latin-ext-900-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "open-sans",
+    "name": "Open Sans",
+    "category": "sans",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/open-sans@5.3.0",
+    "ascent": 1.069,
+    "descent": 0.293,
+    "files": {
+      "400": [
+        "open-sans-latin-400-normal.woff",
+        "open-sans-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "open-sans-latin-600-normal.woff",
+        "open-sans-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "open-sans-latin-700-normal.woff",
+        "open-sans-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "open-sans-latin-800-normal.woff",
+        "open-sans-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "source-sans-3",
+    "name": "Source Sans 3",
+    "category": "sans",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/source-sans-3@5.3.0",
+    "ascent": 1.024,
+    "descent": 0.4,
+    "files": {
+      "400": [
+        "source-sans-3-latin-400-normal.woff",
+        "source-sans-3-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "source-sans-3-latin-600-normal.woff",
+        "source-sans-3-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "source-sans-3-latin-700-normal.woff",
+        "source-sans-3-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "source-sans-3-latin-800-normal.woff",
+        "source-sans-3-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "eb-garamond",
+    "name": "EB Garamond",
+    "category": "serif",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/eb-garamond@5.3.0",
+    "ascent": 1.007,
+    "descent": 0.298,
+    "files": {
+      "400": [
+        "eb-garamond-latin-400-normal.woff",
+        "eb-garamond-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "eb-garamond-latin-600-normal.woff",
+        "eb-garamond-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "eb-garamond-latin-700-normal.woff",
+        "eb-garamond-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "eb-garamond-latin-800-normal.woff",
+        "eb-garamond-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "crimson-pro",
+    "name": "Crimson Pro",
+    "category": "serif",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/crimson-pro@5.3.0",
+    "ascent": 0.896,
+    "descent": 0.215,
+    "files": {
+      "400": [
+        "crimson-pro-latin-400-normal.woff",
+        "crimson-pro-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "crimson-pro-latin-600-normal.woff",
+        "crimson-pro-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "crimson-pro-latin-700-normal.woff",
+        "crimson-pro-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "crimson-pro-latin-800-normal.woff",
+        "crimson-pro-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "spectral",
+    "name": "Spectral",
+    "category": "serif",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/spectral@5.3.0",
+    "ascent": 1.059,
+    "descent": 0.463,
+    "files": {
+      "400": [
+        "spectral-latin-400-normal.woff",
+        "spectral-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "spectral-latin-600-normal.woff",
+        "spectral-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "spectral-latin-700-normal.woff",
+        "spectral-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "spectral-latin-800-normal.woff",
+        "spectral-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "zilla-slab",
+    "name": "Zilla Slab",
+    "category": "serif",
+    "weights": [
+      400,
+      600,
+      700
+    ],
+    "license": "OFL",
+    "source": "@fontsource/zilla-slab@5.3.0",
+    "ascent": 0.944,
+    "descent": 0.256,
+    "files": {
+      "400": [
+        "zilla-slab-latin-400-normal.woff",
+        "zilla-slab-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "zilla-slab-latin-600-normal.woff",
+        "zilla-slab-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "zilla-slab-latin-700-normal.woff",
+        "zilla-slab-latin-ext-700-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "bitter",
+    "name": "Bitter",
+    "category": "serif",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/bitter@5.3.0",
+    "ascent": 0.935,
+    "descent": 0.265,
+    "files": {
+      "400": [
+        "bitter-latin-400-normal.woff",
+        "bitter-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "bitter-latin-600-normal.woff",
+        "bitter-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "bitter-latin-700-normal.woff",
+        "bitter-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "bitter-latin-800-normal.woff",
+        "bitter-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "arvo",
+    "name": "Arvo",
+    "category": "serif",
+    "weights": [
+      400,
+      700
+    ],
+    "license": "OFL",
+    "source": "@fontsource/arvo@5.3.0",
+    "ascent": 0.961,
+    "descent": 0.247,
+    "files": {
+      "400": [
+        "arvo-latin-400-normal.woff"
+      ],
+      "700": [
+        "arvo-latin-700-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "fredoka",
+    "name": "Fredoka",
+    "category": "display",
+    "weights": [
+      400,
+      600,
+      700
+    ],
+    "license": "OFL",
+    "source": "@fontsource/fredoka@5.3.0",
+    "ascent": 0.974,
+    "descent": 0.236,
+    "files": {
+      "400": [
+        "fredoka-latin-400-normal.woff",
+        "fredoka-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "fredoka-latin-600-normal.woff",
+        "fredoka-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "fredoka-latin-700-normal.woff",
+        "fredoka-latin-ext-700-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "baloo-2",
+    "name": "Baloo 2",
+    "category": "display",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/baloo-2@5.3.0",
+    "ascent": 1.078,
+    "descent": 0.524,
+    "files": {
+      "400": [
+        "baloo-2-latin-400-normal.woff",
+        "baloo-2-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "baloo-2-latin-600-normal.woff",
+        "baloo-2-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "baloo-2-latin-700-normal.woff",
+        "baloo-2-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "baloo-2-latin-800-normal.woff",
+        "baloo-2-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "bungee",
+    "name": "Bungee",
+    "category": "display",
+    "weights": [
+      400
+    ],
+    "license": "OFL",
+    "source": "@fontsource/bungee@5.3.0",
+    "ascent": 1.02,
+    "descent": 0.3,
+    "files": {
+      "400": [
+        "bungee-latin-400-normal.woff",
+        "bungee-latin-ext-400-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "titan-one",
+    "name": "Titan One",
+    "category": "display",
+    "weights": [
+      400
+    ],
+    "license": "OFL",
+    "source": "@fontsource/titan-one@5.3.0",
+    "ascent": 0.97,
+    "descent": 0.175,
+    "files": {
+      "400": [
+        "titan-one-latin-400-normal.woff",
+        "titan-one-latin-ext-400-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "luckiest-guy",
+    "name": "Luckiest Guy",
+    "category": "display",
+    "weights": [
+      400
+    ],
+    "license": "OFL",
+    "source": "@fontsource/luckiest-guy@5.3.0",
+    "ascent": 0.703,
+    "descent": 0.297,
+    "files": {
+      "400": [
+        "luckiest-guy-latin-400-normal.woff",
+        "luckiest-guy-latin-ext-400-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "russo-one",
+    "name": "Russo One",
+    "category": "display",
+    "weights": [
+      400
+    ],
+    "license": "OFL",
+    "source": "@fontsource/russo-one@5.3.0",
+    "ascent": 0.926,
+    "descent": 0.279,
+    "files": {
+      "400": [
+        "russo-one-latin-400-normal.woff",
+        "russo-one-latin-ext-400-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "fjalla-one",
+    "name": "Fjalla One",
+    "category": "display",
+    "weights": [
+      400
+    ],
+    "license": "OFL",
+    "source": "@fontsource/fjalla-one@5.3.0",
+    "ascent": 1.009,
+    "descent": 0.248,
+    "files": {
+      "400": [
+        "fjalla-one-latin-400-normal.woff",
+        "fjalla-one-latin-ext-400-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "changa",
+    "name": "Changa",
+    "category": "display",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/changa@5.3.0",
+    "ascent": 1.227,
+    "descent": 0.613,
+    "files": {
+      "400": [
+        "changa-latin-400-normal.woff",
+        "changa-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "changa-latin-600-normal.woff",
+        "changa-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "changa-latin-700-normal.woff",
+        "changa-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "changa-latin-800-normal.woff",
+        "changa-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "saira-condensed",
+    "name": "Saira Condensed",
+    "category": "condensed",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/saira-condensed@5.3.0",
+    "ascent": 1.135,
+    "descent": 0.439,
+    "files": {
+      "400": [
+        "saira-condensed-latin-400-normal.woff",
+        "saira-condensed-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "saira-condensed-latin-600-normal.woff",
+        "saira-condensed-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "saira-condensed-latin-700-normal.woff",
+        "saira-condensed-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "saira-condensed-latin-800-normal.woff",
+        "saira-condensed-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "roboto-condensed",
+    "name": "Roboto Condensed",
+    "category": "condensed",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/roboto-condensed@5.3.0",
+    "ascent": 0.928,
+    "descent": 0.244,
+    "files": {
+      "400": [
+        "roboto-condensed-latin-400-normal.woff",
+        "roboto-condensed-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "roboto-condensed-latin-600-normal.woff",
+        "roboto-condensed-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "roboto-condensed-latin-700-normal.woff",
+        "roboto-condensed-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "roboto-condensed-latin-800-normal.woff",
+        "roboto-condensed-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "archivo-narrow",
+    "name": "Archivo Narrow",
+    "category": "condensed",
+    "weights": [
+      400,
+      600,
+      700
+    ],
+    "license": "OFL",
+    "source": "@fontsource/archivo-narrow@5.3.0",
+    "ascent": 1.035,
+    "descent": 0.312,
+    "files": {
+      "400": [
+        "archivo-narrow-latin-400-normal.woff",
+        "archivo-narrow-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "archivo-narrow-latin-600-normal.woff",
+        "archivo-narrow-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "archivo-narrow-latin-700-normal.woff",
+        "archivo-narrow-latin-ext-700-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "asap-condensed",
+    "name": "Asap Condensed",
+    "category": "condensed",
+    "weights": [
+      400,
+      600,
+      700
+    ],
+    "license": "OFL",
+    "source": "@fontsource/asap-condensed@5.3.0",
+    "ascent": 0.934,
+    "descent": 0.212,
+    "files": {
+      "400": [
+        "asap-condensed-latin-400-normal.woff",
+        "asap-condensed-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "asap-condensed-latin-600-normal.woff",
+        "asap-condensed-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "asap-condensed-latin-700-normal.woff",
+        "asap-condensed-latin-ext-700-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "parisienne",
+    "name": "Parisienne",
+    "category": "script",
+    "weights": [
+      400
+    ],
+    "license": "OFL",
+    "source": "@fontsource/parisienne@5.3.0",
+    "ascent": 0.916,
+    "descent": 0.447,
+    "files": {
+      "400": [
+        "parisienne-latin-400-normal.woff",
+        "parisienne-latin-ext-400-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "alex-brush",
+    "name": "Alex Brush",
+    "category": "script",
+    "weights": [
+      400
+    ],
+    "license": "OFL",
+    "source": "@fontsource/alex-brush@5.3.0",
+    "ascent": 0.825,
+    "descent": 0.425,
+    "files": {
+      "400": [
+        "alex-brush-latin-400-normal.woff",
+        "alex-brush-latin-ext-400-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "yellowtail",
+    "name": "Yellowtail",
+    "category": "script",
+    "weights": [
+      400
+    ],
+    "license": "OFL",
+    "source": "@fontsource/yellowtail@5.3.0",
+    "ascent": 0.972,
+    "descent": 0.301,
+    "files": {
+      "400": [
+        "yellowtail-latin-400-normal.woff",
+        "yellowtail-latin-ext-400-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "kalam",
+    "name": "Kalam",
+    "category": "script",
+    "weights": [
+      400,
+      700
+    ],
+    "license": "OFL",
+    "source": "@fontsource/kalam@5.3.0",
+    "ascent": 1.063,
+    "descent": 0.531,
+    "files": {
+      "400": [
+        "kalam-latin-400-normal.woff",
+        "kalam-latin-ext-400-normal.woff"
+      ],
+      "700": [
+        "kalam-latin-700-normal.woff",
+        "kalam-latin-ext-700-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "shadows-into-light",
+    "name": "Shadows Into Light",
+    "category": "script",
+    "weights": [
+      400
+    ],
+    "license": "OFL",
+    "source": "@fontsource/shadows-into-light@5.3.0",
+    "ascent": 1.175,
+    "descent": 0.432,
+    "files": {
+      "400": [
+        "shadows-into-light-latin-400-normal.woff",
+        "shadows-into-light-latin-ext-400-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "amatic-sc",
+    "name": "Amatic SC",
+    "category": "script",
+    "weights": [
+      400,
+      700
+    ],
+    "license": "OFL",
+    "source": "@fontsource/amatic-sc@5.3.0",
+    "ascent": 1.016,
+    "descent": 0.245,
+    "files": {
+      "400": [
+        "amatic-sc-latin-400-normal.woff",
+        "amatic-sc-latin-ext-400-normal.woff"
+      ],
+      "700": [
+        "amatic-sc-latin-700-normal.woff",
+        "amatic-sc-latin-ext-700-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "jetbrains-mono",
+    "name": "JetBrains Mono",
+    "category": "mono",
+    "weights": [
+      400,
+      600,
+      700,
+      800
+    ],
+    "license": "OFL",
+    "source": "@fontsource/jetbrains-mono@5.3.0",
+    "ascent": 1.02,
+    "descent": 0.3,
+    "files": {
+      "400": [
+        "jetbrains-mono-latin-400-normal.woff",
+        "jetbrains-mono-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "jetbrains-mono-latin-600-normal.woff",
+        "jetbrains-mono-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "jetbrains-mono-latin-700-normal.woff",
+        "jetbrains-mono-latin-ext-700-normal.woff"
+      ],
+      "800": [
+        "jetbrains-mono-latin-800-normal.woff",
+        "jetbrains-mono-latin-ext-800-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "space-mono",
+    "name": "Space Mono",
+    "category": "mono",
+    "weights": [
+      400,
+      700
+    ],
+    "license": "OFL",
+    "source": "@fontsource/space-mono@5.3.0",
+    "ascent": 1.12,
+    "descent": 0.361,
+    "files": {
+      "400": [
+        "space-mono-latin-400-normal.woff",
+        "space-mono-latin-ext-400-normal.woff"
+      ],
+      "700": [
+        "space-mono-latin-700-normal.woff",
+        "space-mono-latin-ext-700-normal.woff"
+      ]
+    }
+  },
+  {
+    "id": "ibm-plex-mono",
+    "name": "IBM Plex Mono",
+    "category": "mono",
+    "weights": [
+      400,
+      600,
+      700
+    ],
+    "license": "OFL",
+    "source": "@fontsource/ibm-plex-mono@5.3.0",
+    "ascent": 1.025,
+    "descent": 0.275,
+    "files": {
+      "400": [
+        "ibm-plex-mono-latin-400-normal.woff",
+        "ibm-plex-mono-latin-ext-400-normal.woff"
+      ],
+      "600": [
+        "ibm-plex-mono-latin-600-normal.woff",
+        "ibm-plex-mono-latin-ext-600-normal.woff"
+      ],
+      "700": [
+        "ibm-plex-mono-latin-700-normal.woff",
+        "ibm-plex-mono-latin-ext-700-normal.woff"
       ]
     }
   }

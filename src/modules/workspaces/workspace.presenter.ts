@@ -1,5 +1,5 @@
 import { WorkspaceKind, WorkspaceRole, type Prisma } from '@prisma/client';
-import { activePlanCode } from '../billing/plan-features';
+import { activePlanCode, isSubscriptionActive } from '../billing/plan-features';
 
 /** Champs d'un espace vu par un membre (type Workspace du front). */
 export const workspaceSelect = (userId: string) =>
@@ -11,7 +11,8 @@ export const workspaceSelect = (userId: string) =>
     creditBalance: true,
     viewerDownloads: true,
     members: { where: { userId }, select: { role: true } },
-    subscription: { select: { status: true, currentPeriodEnd: true, plan: { select: { code: true } } } },
+    subscription: { select: { status: true, currentPeriodEnd: true, plan: { select: { code: true, maxMembers: true } } } },
+    _count: { select: { members: true } },
   }) satisfies Prisma.WorkspaceSelect;
 
 type WorkspaceRow = Prisma.WorkspaceGetPayload<{ select: ReturnType<typeof workspaceSelect> }>;
@@ -38,7 +39,21 @@ const httpsUrl = (value: unknown) =>
 
 const PLAN_CODES = ['FREE', 'PACK', 'ASSOCIATION', 'PRO', 'AGENCY'] as const;
 
-export function toWorkspaceDto(row: WorkspaceRow, role?: WorkspaceRole | null) {
+const boundedCount = (value: unknown, max: number) =>
+  Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max
+    ? (value as number)
+    : 0;
+
+/**
+ * Places de l'espace : membres réels comptés en base et plafond de l'offre en
+ * vigueur. Sans abonnement actif, le plafond vient de l'offre gratuite lue par
+ * le service (freeMaxMembers), jamais d'une valeur devinée ici : inconnu = null.
+ */
+export function toWorkspaceDto(
+  row: WorkspaceRow,
+  role?: WorkspaceRole | null,
+  freeMaxMembers?: number | null,
+) {
   const ws = row as unknown as Record<string, unknown>;
   const members = Array.isArray(row.members) ? row.members : [];
   const rawRole = role ?? members[0]?.role ?? null;
@@ -55,6 +70,13 @@ export function toWorkspaceDto(row: WorkspaceRow, role?: WorkspaceRole | null) {
         ? (rawRole as WorkspaceRole)
         : null,
     planCode: oneOf(activePlanCode(row.subscription), PLAN_CODES, 'FREE'),
+    memberCount: boundedCount(
+      (ws._count as Record<string, unknown> | undefined)?.members,
+      100_000,
+    ),
+    maxMembers: isSubscriptionActive(row.subscription)
+      ? boundedCount(row.subscription.plan?.maxMembers, 10_000) || null
+      : boundedCount(freeMaxMembers, 10_000) || null,
     renewsAt: row.subscription?.currentPeriodEnd ?? null,
   };
 }

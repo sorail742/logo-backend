@@ -1,6 +1,7 @@
-// Récupère les polices de la bibliothèque interne (§5.5, licence OFL) depuis les paquets
-// @fontsource du registre npm et les copie dans assets/fonts, avec un manifeste lu par le
-// moteur de rendu. Les fichiers sont versionnés : le rendu ne dépend d'aucun réseau.
+// Régénère le manifeste des polices de la bibliothèque interne (§5.5, licence OFL) depuis
+// les paquets @fontsource du registre npm. Aucun fichier WOFF n'est copié dans le dépôt :
+// le moteur de rendu résout les fichiers depuis les paquets @fontsource déclarés en
+// dépendances (node_modules), avec repli sur assets/fonts pour les familles historiques.
 //
 // Usage : node scripts/fetch-fonts.mjs
 // Pour ajouter une police : compléter FONTS (même identifiant que le front), relancer.
@@ -42,7 +43,7 @@ const FONTS = [
   { id: 'quicksand', pkg: 'quicksand', name: 'Quicksand', category: 'sans', weights: [400, 600, 700] },
   { id: 'comfortaa', pkg: 'comfortaa', name: 'Comfortaa', category: 'sans', weights: [400, 700] },
   { id: 'ubuntu', pkg: 'ubuntu', name: 'Ubuntu', category: 'sans', weights: [400, 700] },
-  { id: 'barlow-condensed', pkg: 'barlow-condensed', name: 'Barlow Condensed', category: 'display', weights: [400, 600, 700] },
+  { id: 'barlow-condensed', pkg: 'barlow-condensed', name: 'Barlow Condensed', category: 'condensed', weights: [400, 600, 700] },
   { id: 'anton', pkg: 'anton', name: 'Anton', category: 'display', weights: [400] },
   { id: 'archivo-black', pkg: 'archivo-black', name: 'Archivo Black', category: 'display', weights: [400] },
   { id: 'righteous', pkg: 'righteous', name: 'Righteous', category: 'display', weights: [400] },
@@ -50,7 +51,7 @@ const FONTS = [
   { id: 'syne', pkg: 'syne', name: 'Syne', category: 'display', weights: [400, 600, 700, 800] },
   { id: 'unbounded', pkg: 'unbounded', name: 'Unbounded', category: 'display', weights: [400, 600, 700, 800] },
   { id: 'bricolage-grotesque', pkg: 'bricolage-grotesque', name: 'Bricolage Grotesque', category: 'display', weights: [400, 600, 700, 800] },
-  { id: 'teko', pkg: 'teko', name: 'Teko', category: 'display', weights: [400, 600, 700] },
+  { id: 'teko', pkg: 'teko', name: 'Teko', category: 'condensed', weights: [400, 600, 700] },
   { id: 'alfa-slab-one', pkg: 'alfa-slab-one', name: 'Alfa Slab One', category: 'display', weights: [400] },
   { id: 'lobster', pkg: 'lobster', name: 'Lobster', category: 'display', weights: [400] },
   { id: 'dm-serif-display', pkg: 'dm-serif-display', name: 'DM Serif Display', category: 'serif', weights: [400] },
@@ -62,6 +63,44 @@ const FONTS = [
   { id: 'caveat', pkg: 'caveat', name: 'Caveat', category: 'script', weights: [400, 700] },
   { id: 'permanent-marker', pkg: 'permanent-marker', name: 'Permanent Marker', category: 'script', weights: [400] },
   { id: 'kaushan-script', pkg: 'kaushan-script', name: 'Kaushan Script', category: 'script', weights: [400] },
+  // Lot polices 2026-12-24
+  { id: 'figtree', pkg: 'figtree', name: 'Figtree', category: 'sans', weights: [400, 600, 700, 800] },
+  { id: 'public-sans', pkg: 'public-sans', name: 'Public Sans', category: 'sans', weights: [400, 600, 700, 800] },
+  { id: 'karla', pkg: 'karla', name: 'Karla', category: 'sans', weights: [400, 600, 700, 800] },
+  { id: 'mulish', pkg: 'mulish', name: 'Mulish', category: 'sans', weights: [400, 600, 700, 800] },
+  { id: 'lexend', pkg: 'lexend', name: 'Lexend', category: 'sans', weights: [400, 600, 700, 800] },
+  { id: 'sora', pkg: 'sora', name: 'Sora', category: 'sans', weights: [400, 600, 700, 800] },
+  { id: 'urbanist', pkg: 'urbanist', name: 'Urbanist', category: 'sans', weights: [400, 600, 700, 800] },
+  { id: 'lato', pkg: 'lato', name: 'Lato', category: 'sans', weights: [400, 700, 900] },
+  { id: 'open-sans', pkg: 'open-sans', name: 'Open Sans', category: 'sans', weights: [400, 600, 700, 800] },
+  { id: 'source-sans-3', pkg: 'source-sans-3', name: 'Source Sans 3', category: 'sans', weights: [400, 600, 700, 800] },
+  { id: 'eb-garamond', pkg: 'eb-garamond', name: 'EB Garamond', category: 'serif', weights: [400, 600, 700, 800] },
+  { id: 'crimson-pro', pkg: 'crimson-pro', name: 'Crimson Pro', category: 'serif', weights: [400, 600, 700, 800] },
+  { id: 'spectral', pkg: 'spectral', name: 'Spectral', category: 'serif', weights: [400, 600, 700, 800] },
+  { id: 'zilla-slab', pkg: 'zilla-slab', name: 'Zilla Slab', category: 'serif', weights: [400, 600, 700] },
+  { id: 'bitter', pkg: 'bitter', name: 'Bitter', category: 'serif', weights: [400, 600, 700, 800] },
+  { id: 'arvo', pkg: 'arvo', name: 'Arvo', category: 'serif', weights: [400, 700] },
+  { id: 'fredoka', pkg: 'fredoka', name: 'Fredoka', category: 'display', weights: [400, 600, 700] },
+  { id: 'baloo-2', pkg: 'baloo-2', name: 'Baloo 2', category: 'display', weights: [400, 600, 700, 800] },
+  { id: 'bungee', pkg: 'bungee', name: 'Bungee', category: 'display', weights: [400] },
+  { id: 'titan-one', pkg: 'titan-one', name: 'Titan One', category: 'display', weights: [400] },
+  { id: 'luckiest-guy', pkg: 'luckiest-guy', name: 'Luckiest Guy', category: 'display', weights: [400] },
+  { id: 'russo-one', pkg: 'russo-one', name: 'Russo One', category: 'display', weights: [400] },
+  { id: 'fjalla-one', pkg: 'fjalla-one', name: 'Fjalla One', category: 'display', weights: [400] },
+  { id: 'changa', pkg: 'changa', name: 'Changa', category: 'display', weights: [400, 600, 700, 800] },
+  { id: 'saira-condensed', pkg: 'saira-condensed', name: 'Saira Condensed', category: 'condensed', weights: [400, 600, 700, 800] },
+  { id: 'roboto-condensed', pkg: 'roboto-condensed', name: 'Roboto Condensed', category: 'condensed', weights: [400, 600, 700, 800] },
+  { id: 'archivo-narrow', pkg: 'archivo-narrow', name: 'Archivo Narrow', category: 'condensed', weights: [400, 600, 700] },
+  { id: 'asap-condensed', pkg: 'asap-condensed', name: 'Asap Condensed', category: 'condensed', weights: [400, 600, 700] },
+  { id: 'parisienne', pkg: 'parisienne', name: 'Parisienne', category: 'script', weights: [400] },
+  { id: 'alex-brush', pkg: 'alex-brush', name: 'Alex Brush', category: 'script', weights: [400] },
+  { id: 'yellowtail', pkg: 'yellowtail', name: 'Yellowtail', category: 'script', weights: [400] },
+  { id: 'kalam', pkg: 'kalam', name: 'Kalam', category: 'script', weights: [400, 700] },
+  { id: 'shadows-into-light', pkg: 'shadows-into-light', name: 'Shadows Into Light', category: 'script', weights: [400] },
+  { id: 'amatic-sc', pkg: 'amatic-sc', name: 'Amatic SC', category: 'script', weights: [400, 700] },
+  { id: 'jetbrains-mono', pkg: 'jetbrains-mono', name: 'JetBrains Mono', category: 'mono', weights: [400, 600, 700, 800] },
+  { id: 'space-mono', pkg: 'space-mono', name: 'Space Mono', category: 'mono', weights: [400, 700] },
+  { id: 'ibm-plex-mono', pkg: 'ibm-plex-mono', name: 'IBM Plex Mono', category: 'mono', weights: [400, 600, 700] },
 ];
 
 /** Fichiers d'une archive tar (format ustar des paquets npm), par chemin. */
@@ -103,14 +142,16 @@ const manifest = FONTS.map((font, index) => {
       const name = `${font.pkg}-${subset}-${weight}-normal.woff`;
       const data = packages[index].get(`package/files/${name}`);
       if (!data) continue;
-      writeFileSync(join(out, name), data);
       files[weight].push(name);
     }
     if (files[weight].length === 0) throw new Error(`${spec} : graisse ${weight} introuvable`);
   }
   // Hauteurs au-dessus et au-dessous de la ligne de base, en em : placement des lignes de
   // texte du Studio, identique dans le navigateur et dans le rendu serveur.
-  const regular = opentype.loadSync(join(out, files[font.weights[0]][0]));
+  const first = packages[index].get(`package/files/${files[font.weights[0]][0]}`);
+  const regular = opentype.parse(
+    first.buffer.slice(first.byteOffset, first.byteOffset + first.byteLength),
+  );
   const ascent = Math.round((regular.ascender / regular.unitsPerEm) * 1000) / 1000;
   const descent = Math.round((-regular.descender / regular.unitsPerEm) * 1000) / 1000;
   const { id, name, category, weights } = font;

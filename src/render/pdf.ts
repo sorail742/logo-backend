@@ -1,7 +1,6 @@
-import { join } from 'node:path';
 import PDFDocument from 'pdfkit';
 import SVGtoPDF from 'svg-to-pdfkit';
-import { FALLBACK_FONT, FONTS_DIR, fileHasGlyph, getFont } from './fonts';
+import { FALLBACK_FONT, fileHasGlyph, fontFilePath, getFont } from './fonts';
 import { svgSize } from './svg';
 
 /** Points par millimètre (1 pt = 1/72 de pouce). */
@@ -94,8 +93,8 @@ const WEIGHTS: Record<PdfFont, number> = { regular: 400, medium: 600, bold: 700 
 export function registerTextFonts(doc: PDFKit.PDFDocument) {
   for (const [name, weight] of Object.entries(WEIGHTS)) {
     const [latin, extended] = getFont(FALLBACK_FONT).files[String(weight)];
-    doc.registerFont(name, join(FONTS_DIR, latin));
-    doc.registerFont(`${name}-ext`, join(FONTS_DIR, extended ?? latin));
+    doc.registerFont(name, fontFilePath(latin));
+    doc.registerFont(`${name}-ext`, fontFilePath(extended ?? latin));
   }
 }
 
