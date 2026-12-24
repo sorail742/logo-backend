@@ -10,6 +10,7 @@ import type {
   Stroke,
   SvgElement,
   TextElement,
+  VideoElement,
 } from './design-doc';
 import { listMarkerGlyph } from './design-doc';
 import { closestWeight, getFont, shapeText, type TextStyle } from './fonts';
@@ -443,6 +444,29 @@ function renderImage(el: ImageElement, pid: string, defs: string[]) {
   return `<g filter="url(#${pid}-fx)">${framed}</g>`;
 }
 
+/**
+ * Clip vidéo au rendu serveur : son affiche capturée à l'import, pastille de
+ * lecture comprise, pour que SVG, JPG et PDF montrent honnêtement un clip.
+ * Le fichier vidéo voyage dans les exports ZIP, jamais dans l'image.
+ */
+function renderVideo(el: VideoElement, pid: string, defs: string[]) {
+  const radius = Math.min(el.radius ?? 0, el.width / 2, el.height / 2);
+  defs.push(
+    `<clipPath id="${pid}-clip"><rect x="0" y="0" width="${n(el.width)}" height="${n(el.height)}" rx="${n(radius)}"/></clipPath>`,
+  );
+  const par = el.fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet';
+  const frame = el.poster
+    ? `<image href="${el.poster}" xlink:href="${el.poster}" x="0" y="0" width="${n(el.width)}" height="${n(el.height)}" preserveAspectRatio="${par}"/>`
+    : `<rect x="0" y="0" width="${n(el.width)}" height="${n(el.height)}" fill="#052e22"/>`;
+  const badge = Math.min(el.width, el.height) * 0.16;
+  const cx = el.width / 2;
+  const cy = el.height / 2;
+  const play =
+    `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(badge)}" fill="#ffffff" fill-opacity="0.88"/>` +
+    `<path d="M ${n(cx - badge * 0.32)} ${n(cy - badge * 0.45)} L ${n(cx + badge * 0.52)} ${n(cy)} L ${n(cx - badge * 0.32)} ${n(cy + badge * 0.45)} Z" fill="#0f766e"/>`;
+  return `<g clip-path="url(#${pid}-clip)">${frame}${play}</g>`;
+}
+
 export function svgParts(svg: string) {
   const root = /<svg\b[^>]*>/.exec(svg)?.[0] ?? '';
   const viewBox = /viewBox="\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*"/.exec(root);
@@ -515,6 +539,9 @@ export function renderElement(el: DesignElement, ctx: DynamicTextContext = {}) {
       break;
     case 'image':
       body = renderImage(el, pid, defs);
+      break;
+    case 'video':
+      body = renderVideo(el, pid, defs);
       break;
     case 'svg':
       body = renderSvg(el, pid);
