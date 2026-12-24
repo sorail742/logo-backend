@@ -1,7 +1,22 @@
 import { cleanBackupCodes, toTotpSetupDto } from '../auth/auth.presenter';
-import { toExportDto, toProfileWorkspaceDto } from './user.presenter';
+import { accountHealth, toExportDto, toProfileWorkspaceDto } from './user.presenter';
 
 describe('compte relu (profil, export, 2FA)', () => {
+  it('santé du compte : score et manques depuis les champs réels seulement', () => {
+    expect(
+      accountHealth({
+        fullName: 'Sory Keita', email: 'sory@exemple.gn', phone: null,
+        emailVerifiedAt: new Date(), totpEnabled: true, avatarUrl: null,
+      }),
+    ).toEqual({ score: 80, missing: ['avatar'] });
+    expect(
+      accountHealth({
+        fullName: ' ', email: null, phone: null,
+        emailVerifiedAt: null, totpEnabled: false, avatarUrl: null,
+      }),
+    ).toEqual({ score: 0, missing: ['name', 'contact', 'verified', 'totp', 'avatar'] });
+  });
+
   it('espace du profil : rôle et type inconnus au moindre privilège', () => {
     expect(
       toProfileWorkspaceDto({
