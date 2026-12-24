@@ -144,6 +144,12 @@ export class ListProjectsDto extends CursorPaginationDto {
   @IsOptional()
   @IsBoolean()
   trash?: boolean;
+
+  @ApiPropertyOptional({ enum: ['recent', 'name'], description: 'Tri de la liste projets' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() || undefined : value))
+  @IsOptional()
+  @IsEnum(['recent', 'name'])
+  sort?: 'recent' | 'name';
 }
 
 

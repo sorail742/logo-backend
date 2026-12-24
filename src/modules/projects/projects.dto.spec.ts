@@ -121,4 +121,12 @@ describe('corbeille des projets', () => {
     const dto = plainToInstance(ListProjectsDto, { trash: 'oui' });
     expect((await validate(dto)).length).toBeGreaterThan(0);
   });
+
+  it('normalise le tri projets et refuse un tri inconnu', async () => {
+    const dto = plainToInstance(ListProjectsDto, { sort: ' NAME ' });
+    expect(dto.sort).toBe('name');
+    expect(await validate(dto)).toHaveLength(0);
+    const bad = plainToInstance(ListProjectsDto, { sort: 'random' });
+    expect((await validate(bad)).length).toBeGreaterThan(0);
+  });
 });
