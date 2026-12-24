@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -67,12 +68,14 @@ export class ApparelController {
   }
 
   @Get('projects/:pid/apparel-designs')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   list(@Param('pid', ParseUUIDPipe) pid: string) {
     return this.apparel.listDesigns(pid);
   }
 
   @Get('apparel-designs/:did')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   get(@Param('did', ParseUUIDPipe) did: string) {
     return this.apparel.getDesign(did);
@@ -116,6 +119,7 @@ export class ApparelController {
   }
 
   @Get('apparel-designs/:did/roster')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   roster(@Param('did', ParseUUIDPipe) did: string) {
     return this.apparel.getRoster(did);
@@ -135,6 +139,7 @@ export class ApparelController {
   }
 
   @Get('workspaces/:wid/print-shops')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('OWNER')
   printShops(@Param('wid', ParseUUIDPipe) wid: string) {
     return this.apparel.printShops(wid);
@@ -166,6 +171,8 @@ export class PublicProofController {
   constructor(private readonly apparel: ApparelService) {}
 
   @Get(':token')
+  // BAT consulté par jeton : jamais servi depuis un cache.
+  @Header('Cache-Control', 'private, no-store')
   get(@Param('token') token: string) {
     return this.apparel.publicProof(token);
   }

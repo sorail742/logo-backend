@@ -26,3 +26,52 @@ describe('JobsController.setTitle — titre d’image normalisé', () => {
     );
   });
 });
+
+describe('JobsController.recentImages — paramètres de requête normalisés', () => {
+  const ws = { canDownload: false } as never;
+
+  it('ramène les valeurs collées à leur forme canonique avant le service', () => {
+    const recentImages = jest.fn().mockResolvedValue([]);
+    const controller = new JobsController(
+      { recentImages } as unknown as JobsService,
+      {} as JobEventsService,
+    );
+
+    controller.recentImages(
+      'projet-1', ws, ' 8 ', ' RECENT ', ' WAX ', '  affiche\n  finale ',
+      ' TRUE ', ' Portrait ', ' MOCK ', ' Week ', ' false ',
+      ' #AABBCC , #112233 ', ' FREE ',
+    );
+
+    expect(recentImages).toHaveBeenCalledWith(
+      'projet-1',
+      expect.objectContaining({
+        limit: 8, sort: 'recent', style: 'wax', q: 'affiche finale',
+        favorite: true, aspect: 'portrait', provider: 'mock', period: 'week',
+        withPalette: false, palette: ['#aabbcc', '#112233'], cost: 'free',
+      }),
+    );
+  });
+
+  it('traite les valeurs vides comme absentes et refuse toujours l’illisible', () => {
+    const recentImages = jest.fn().mockResolvedValue([]);
+    const recentPrompts = jest.fn().mockResolvedValue([]);
+    const controller = new JobsController(
+      { recentImages, recentPrompts } as unknown as JobsService,
+      {} as JobEventsService,
+    );
+
+    controller.recentImages('projet-1', ws, '  ', ' ', undefined, '  ', ' ');
+    expect(recentImages).toHaveBeenCalledWith(
+      'projet-1',
+      expect.objectContaining({ limit: undefined, sort: undefined, q: undefined, favorite: false }),
+    );
+
+    controller.recentPrompts('projet-1', ' 5 ');
+    expect(recentPrompts).toHaveBeenCalledWith('projet-1', { limit: 5 });
+
+    expect(() =>
+      controller.recentImages('projet-1', ws, undefined, undefined, undefined, undefined, 'oui'),
+    ).toThrow('favorite doit valoir true ou false');
+  });
+});

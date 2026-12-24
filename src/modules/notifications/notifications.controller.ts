@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -28,6 +29,7 @@ export class NotificationsController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   async list(@CurrentUser() user: AuthUser, @Query() q: CursorPaginationDto) {
     const [rows, unread] = await Promise.all([
       this.prisma.notification.findMany({

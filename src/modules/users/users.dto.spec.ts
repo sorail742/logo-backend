@@ -24,4 +24,15 @@ describe('users.dto', () => {
     expect(clear.avatarUrl).toBeNull();
     expect(await validate(clear)).toHaveLength(0);
   });
+
+  it('avatar borné à 2048 caractères en forme canonique', async () => {
+    const base = 'https://cdn.exemple.gn/';
+    const ok = plainToInstance(UpdateMeDto, { avatarUrl: base + 'a'.repeat(2048 - base.length) });
+    expect(ok.avatarUrl).toHaveLength(2048);
+    expect(await validate(ok)).toHaveLength(0);
+    const tooLong = plainToInstance(UpdateMeDto, {
+      avatarUrl: base + 'a'.repeat(2049 - base.length),
+    });
+    expect((await validate(tooLong)).length).toBeGreaterThan(0);
+  });
 });

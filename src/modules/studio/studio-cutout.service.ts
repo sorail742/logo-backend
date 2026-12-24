@@ -12,6 +12,7 @@ import { LedgerReason } from '@prisma/client';
 import type Redis from 'ioredis';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { REDIS } from '../../common/redis/redis.module';
+import { normalizeIdempotencyKey } from '../../common/utils/idempotency.util';
 import type { Env } from '../../config/env';
 import { MAX_IMAGE_BYTES } from '../../render/design-doc';
 import { CREDIT_COSTS } from '../../shared/credit-costs';
@@ -63,14 +64,15 @@ export class StudioCutoutService {
         HttpStatus.NOT_IMPLEMENTED,
       );
     }
-    if (!idempotencyKey) throw new BadRequestException('En-tête Idempotency-Key requis');
+    // Même validation que les jobs : clé trimée, 8 à 128 caractères sûrs.
+    const key = normalizeIdempotencyKey(idempotencyKey);
     const match = IMAGE_DATA_URL.exec(image);
     const data = match ? Buffer.from(match[2], 'base64') : null;
     if (!data?.length || data.length > MAX_IMAGE_BYTES) {
       throw new BadRequestException('Image PNG ou JPEG de 4 Mo au plus attendue');
     }
 
-    const cacheKey = `studio-cutout:${ctx.workspaceId}:${idempotencyKey}`;
+    const cacheKey = `studio-cutout:${ctx.workspaceId}:${key}`;
     const cached = await this.redis.get(cacheKey);
     if (cached) return JSON.parse(cached) as CutoutResult;
 

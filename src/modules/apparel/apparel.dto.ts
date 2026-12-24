@@ -46,6 +46,10 @@ const normalizeOptionalName = ({ value }: { value: unknown }) => {
   return normalized === '' ? undefined : normalized;
 };
 
+/** Numéro collé (« 10 » avec espaces) : trimé ; espaces seuls = aucun numéro, comme le service. */
+const normalizeNumber = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() || null : value;
+
 const normalizeZoneKey = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toLowerCase() : value;
 
@@ -65,13 +69,25 @@ const normalizeTechniques = ({ value }: { value: unknown }) =>
     ? [...new Set(value.map((v) => (typeof v === 'string' ? v.trim().toUpperCase() : v)).filter(Boolean))]
     : value;
 
+/** Identifiant collé (espaces aux bords, majuscules) : forme canonique minuscule. */
+const normalizeUuid = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+
+/** Identifiant facultatif : espaces seuls = absent ; `null` explicite conservé. */
+const normalizeOptionalUuid = ({ value }: { value: unknown }) => {
+  const normalized = normalizeUuid({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
 export class CreateApparelDesignDto {
   @ApiProperty()
+  @Transform(normalizeUuid)
   @IsUUID()
   templateId: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(normalizeOptionalUuid)
   @IsUUID()
   rulePresetId?: string;
 
@@ -102,6 +118,7 @@ export class UpdateApparelDesignDto {
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
+  @Transform(normalizeOptionalUuid)
   @IsUUID()
   rulePresetId?: string | null;
 
@@ -143,7 +160,8 @@ export class DesignElementDto {
   @ApiProperty() @IsNumber() @Min(-1000) @Max(1000) offsetYMm: number;
 
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(-360) @Max(360) rotationDeg?: number;
-  @ApiPropertyOptional() @IsOptional() @IsInt() zIndex?: number;
+  // 100 éléments max (SaveElementsDto) : ordre 0–99, sinon débordement Int32 en 500.
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(99) zIndex?: number;
 }
 
 export class SaveElementsDto {
@@ -158,6 +176,7 @@ export class SaveElementsDto {
 export class CheckDesignDto {
   @ApiPropertyOptional({ description: 'Profil atelier dont appliquer les épaisseurs minimales' })
   @IsOptional()
+  @Transform(normalizeOptionalUuid)
   @IsUUID()
   printShopId?: string;
 }
@@ -184,6 +203,7 @@ export class RosterEntryDto {
 
   @ApiPropertyOptional({ description: 'Texte, pour accepter 0 et 00' })
   @IsOptional()
+  @Transform(normalizeNumber)
   @Matches(/^\d{1,3}$/)
   number?: string | null;
 
@@ -262,7 +282,8 @@ export class AdminSizeDto {
   @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 20) label: string;
   @ApiProperty() @IsInt() @Min(100) @Max(2000) chestWidthMm: number;
   @ApiProperty() @IsInt() @Min(100) @Max(2000) bodyLengthMm: number;
-  @ApiProperty() @IsInt() sortOrder: number;
+  // 50 tailles max (AdminTemplateDto) : ordre 0–49, sinon débordement Int32 en 500.
+  @ApiProperty() @IsInt() @Min(0) @Max(49) sortOrder: number;
 }
 
 export class AdminZoneDto {
@@ -293,6 +314,7 @@ export class AdminTemplateDto {
   @ApiProperty({ type: [AdminSizeDto] })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => AdminSizeDto)
   sizes: AdminSizeDto[];
@@ -300,6 +322,7 @@ export class AdminTemplateDto {
   @ApiProperty({ type: [AdminZoneDto] })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => AdminZoneDto)
   zones: AdminZoneDto[];

@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -30,6 +31,7 @@ export class CommentsController {
   ) {}
 
   @Get('projects/:pid/comments')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   list(
     @Param('pid', ParseUUIDPipe) pid: string,

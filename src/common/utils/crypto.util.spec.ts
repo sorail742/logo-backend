@@ -1,4 +1,4 @@
-import { decrypt, encrypt, randomToken, sha256 } from './crypto.util';
+import { cleanPublicToken, decrypt, encrypt, randomToken, sha256 } from './crypto.util';
 
 const KEY = 'a'.repeat(64);
 
@@ -14,6 +14,11 @@ describe('crypto.util', () => {
     const enc = encrypt('x', KEY).split('.');
     enc[2] = Buffer.from('y').toString('base64url');
     expect(() => decrypt(enc.join('.'), KEY)).toThrow();
+  });
+
+  it('trime les bords d\'un jeton public collé sans toucher à sa casse', () => {
+    expect(cleanPublicToken('  AbC-_123\n')).toBe('AbC-_123');
+    expect(cleanPublicToken('   ')).toBe('');
   });
 
   it('produit des jetons uniques et des empreintes stables', () => {

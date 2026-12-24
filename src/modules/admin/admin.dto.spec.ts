@@ -139,3 +139,14 @@ describe('énumérations d’administration collées', () => {
     expect(await validate(badDecision)).not.toHaveLength(0);
   });
 });
+
+describe('delta d’ajustement de crédits', () => {
+  it('refuse zéro, les fractions et les valeurs hors Int32', async () => {
+    for (const delta of [0, 1.5, 2_147_483_648, -2_147_483_648]) {
+      const dto = plainToInstance(AdjustCreditsDto, { workspaceId, delta, reason: 'Motif valide' });
+      expect(await validate(dto)).not.toHaveLength(0);
+    }
+    const ok = plainToInstance(AdjustCreditsDto, { workspaceId, delta: -10, reason: 'Motif valide' });
+    expect(await validate(ok)).toHaveLength(0);
+  });
+});

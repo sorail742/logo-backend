@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -73,12 +74,14 @@ export class LogosController {
   }
 
   @Get('projects/:pid/logos')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   list(@Param('pid', ParseUUIDPipe) pid: string, @Query() dto: ListLogosDto) {
     return this.logos.list(pid, dto);
   }
 
   @Get('logos/:lid')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   get(@Param('lid', ParseUUIDPipe) lid: string) {
     return this.logos.get(lid);
@@ -91,6 +94,7 @@ export class LogosController {
   }
 
   @Get('logos/:lid/versions')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   versions(@Param('lid', ParseUUIDPipe) lid: string) {
     return this.logos.versions(lid);

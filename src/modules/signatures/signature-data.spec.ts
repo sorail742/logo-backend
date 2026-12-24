@@ -24,6 +24,24 @@ describe('import CSV des membres (SIG-16)', () => {
     ]);
   });
 
+  it('en-têtes Excel FR développés, cellules canonisées', () => {
+    expect(
+      parseMembersCsv(
+        'Nom complet;Fonction;Adresse e-mail;Numéro de téléphone\n  Aïssatou   Diallo ; Trésorière ; AISSATOU@Example.GN ; +224  624 28 48 74 ',
+      ),
+    ).toEqual([
+      {
+        fullName: 'Aïssatou Diallo',
+        jobTitle: 'Trésorière',
+        email: 'aissatou@example.gn',
+        phone: '+224 624 28 48 74',
+      },
+    ]);
+    expect(parseMembersCsv('Full Name,Job Title,E-mail,Tél.\nAlpha,Dev,a@example.org,621')).toEqual([
+      { fullName: 'Alpha', jobTitle: 'Dev', email: 'a@example.org', phone: '621' },
+    ]);
+  });
+
   it('séparateur virgule, en-têtes anglais, colonnes manquantes', () => {
     expect(parseMembersCsv('name,email\nAlpha,a@example.org')).toEqual([
       { fullName: 'Alpha', jobTitle: '', email: 'a@example.org', phone: '' },

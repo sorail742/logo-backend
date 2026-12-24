@@ -240,6 +240,14 @@ describe('effectif (TEX-40, TEX-41)', () => {
     ).toHaveLength(1);
   });
 
+  it('accepte les en-têtes Excel français accentués et espacés', () => {
+    const { rows, errors } = parseRosterCsv(
+      'Nom;Nom imprimé;Numéro;Taille;Poste;Quantité\nMamadou Diallo;DIALLO;10;M;Joueur;2',
+    );
+    expect(errors).toEqual([]);
+    expect(rows[0]).toMatchObject({ displayName: 'DIALLO', number: '10', quantity: 2 });
+  });
+
   it('détecte doublons, numéros interdits et tailles inconnues', () => {
     const rows = [
       { playerName: 'A', displayName: 'A', number: '10', size: 'M' },

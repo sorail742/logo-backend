@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -61,6 +62,7 @@ export class NamesController {
   }
 
   @Get('projects/:pid/names')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   list(@Param('pid', ParseUUIDPipe) pid: string, @Query() q: ListNamesDto, @CurrentUser() user: AuthUser) {
     return this.names.list(pid, user.id, q);

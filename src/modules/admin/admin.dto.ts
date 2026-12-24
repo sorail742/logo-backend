@@ -10,7 +10,9 @@ import {
   IsString,
   IsUUID,
   Length,
+  Max,
   MaxLength,
+  Min,
   NotEquals,
 } from 'class-validator';
 import { CursorPaginationDto } from '../../common/dto/pagination.dto';
@@ -48,6 +50,11 @@ const normalizeBooleanQuery = ({ value }: { value: unknown }) => {
   if (normalized === 'false') return false;
   return value;
 };
+
+/** Identifiant collé (espaces aux bords, majuscules) : forme canonique minuscule. */
+const normalizeUuid = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+
 
 export class AdminListUsersDto extends CursorPaginationDto {
   @ApiPropertyOptional({ description: 'Recherche par e-mail, téléphone ou nom' })
@@ -90,13 +97,18 @@ export class AdminUpdateUserDto {
 
 export class AdjustCreditsDto {
   @ApiProperty()
+  @Transform(normalizeUuid)
   @IsUUID()
   workspaceId: string;
 
   @ApiProperty({ description: 'Positif pour créditer, négatif pour débiter' })
+  // Borné à l'Int32 de la base : un delta démesuré donnait un 500 Prisma
+  // au lieu d'un 400 propre.
   @Type(() => Number)
   @IsInt()
   @NotEquals(0)
+  @Min(-2_147_483_647)
+  @Max(2_147_483_647)
   delta: number;
 
   @ApiProperty({ description: 'Motif obligatoire (ADM-06)' })

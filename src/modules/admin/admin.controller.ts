@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -35,16 +36,19 @@ export class AdminController {
   constructor(private readonly admin: AdminService) {}
 
   @Get('stats')
+  @Header('Cache-Control', 'private, no-store')
   stats() {
     return this.admin.stats();
   }
 
   @Get('users')
+  @Header('Cache-Control', 'private, no-store')
   users(@Query() q: AdminListUsersDto) {
     return this.admin.listUsers(q);
   }
 
   @Get('users/:uid')
+  @Header('Cache-Control', 'private, no-store')
   user(@Param('uid', ParseUUIDPipe) uid: string) {
     return this.admin.getUser(uid);
   }
@@ -75,6 +79,7 @@ export class AdminController {
   }
 
   @Get('credits/requests')
+  @Header('Cache-Control', 'private, no-store')
   creditRequests(@Query() q: ListCreditRequestsDto) {
     return this.admin.creditRequests(q);
   }
@@ -91,6 +96,7 @@ export class AdminController {
   }
 
   @Get('blocked-terms')
+  @Header('Cache-Control', 'private, no-store')
   @Roles('ADMIN')
   blockedTerms() {
     return this.admin.blockedTerms();
@@ -116,6 +122,7 @@ export class AdminController {
   // ─── Modération (§6.4, ADM-11) ───
 
   @Get('moderation')
+  @Header('Cache-Control', 'private, no-store')
   moderation() {
     return this.admin.moderationQueue();
   }
@@ -133,6 +140,7 @@ export class AdminController {
   }
 
   @Get('audit-logs')
+  @Header('Cache-Control', 'private, no-store')
   @Roles('SUPER_ADMIN')
   auditLogs(@Query() q: AuditQueryDto) {
     return this.admin.auditLogs(q);

@@ -10,7 +10,7 @@ import { JobKind, JobStatus, Prisma, type BrandKit } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { StorageService } from '../../common/storage/storage.service';
-import { randomToken } from '../../common/utils/crypto.util';
+import { cleanPublicToken, randomToken } from '../../common/utils/crypto.util';
 import { slugify } from '../../common/utils/slug.util';
 import { kitFonts, kitPalette, type KitContent } from '../../render/brand-kit';
 import { CREDIT_COSTS } from '../../shared/credit-costs';
@@ -130,7 +130,8 @@ export class BrandKitsService {
   }
 
   /** Page publique du kit (§13.7) : 404 si le lien n'existe plus, 401 sans le bon mot de passe. */
-  async publicKit(token: string, rawPassword: string | undefined) {
+  async publicKit(rawToken: string, rawPassword: string | undefined) {
+    const token = cleanPublicToken(rawToken);
     const password = rawPassword?.trim() || undefined;
     const kit = await this.prisma.brandKit.findUnique({
       where: { shareToken: token },
@@ -158,7 +159,13 @@ export class BrandKitsService {
           code: 'PASSWORD_REQUIRED',
         });
       }
-      if (!(await argon2.verify(kit.sharePasswordHash, password).catch(() => false))) {
+      // Le mot de passe de partage fait 4 à 100 caractères (ShareKitDto) :
+      // un essai plus long ne peut pas correspondre, inutile de payer
+      // une vérification argon2 pour le refuser.
+      if (
+        password.length > 100 ||
+        !(await argon2.verify(kit.sharePasswordHash, password).catch(() => false))
+      ) {
         throw new UnauthorizedException({
           message: 'Mot de passe incorrect',
           code: 'PASSWORD_INVALID',

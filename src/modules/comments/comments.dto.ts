@@ -43,9 +43,21 @@ export const COMMENT_TARGETS = [
 ] as const;
 export type CommentTarget = (typeof COMMENT_TARGETS)[number];
 
+/** Identifiant collé (espaces aux bords, majuscules) : forme canonique minuscule. */
+const normalizeUuid = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+
+/** Identifiant facultatif : espaces seuls = absent ; `null` explicite conservé. */
+const normalizeOptionalUuid = ({ value }: { value: unknown }) => {
+  const normalized = normalizeUuid({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
 /** Épingle d'un commentaire sur une page du Studio, en proportion de la page. */
 export class CommentAnchorDto {
+  @Transform(trimBody)
   @IsString()
+  @MinLength(1)
   @MaxLength(40)
   pageId!: string;
 
@@ -65,6 +77,7 @@ export class CreateCommentDto {
   @IsIn(COMMENT_TARGETS)
   targetType!: CommentTarget;
 
+  @Transform(normalizeUuid)
   @IsUUID()
   targetId!: string;
 
@@ -82,6 +95,7 @@ export class CreateCommentDto {
 
   @ApiPropertyOptional({ description: 'Réponse dans le fil de ce commentaire' })
   @IsOptional()
+  @Transform(normalizeOptionalUuid)
   @IsUUID()
   parentId?: string;
 }
@@ -100,6 +114,7 @@ export class ListCommentsDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(normalizeOptionalUuid)
   @IsUUID()
   targetId?: string;
 }

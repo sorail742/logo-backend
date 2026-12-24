@@ -37,4 +37,21 @@ describe('requêtes bibliothèque collées', () => {
     const invalid = plainToInstance(SearchPhotosDto, { orientation: 'diagonal', locale: 'gn' });
     expect(await validate(invalid)).not.toHaveLength(0);
   });
+
+  it('accepte une locale régionale et une page collée, vide = première page', async () => {
+    const photos = plainToInstance(SearchPhotosDto, { locale: ' fr-FR ', page: ' 2 ' });
+    expect(photos.locale).toBe('fr');
+    expect(photos.page).toBe(2);
+    expect(await validate(photos)).toHaveLength(0);
+
+    const english = plainToInstance(SearchPhotosDto, { locale: 'en_US', page: '  ' });
+    expect(english.locale).toBe('en');
+    expect(english.page).toBeUndefined();
+    expect(await validate(english)).toHaveLength(0);
+
+    for (const page of ['0', '51', 'abc', '1.5']) {
+      expect(await validate(plainToInstance(SearchPhotosDto, { page }))).not.toHaveLength(0);
+    }
+    expect(await validate(plainToInstance(SearchPhotosDto, { locale: 'gn-GN' }))).not.toHaveLength(0);
+  });
 });

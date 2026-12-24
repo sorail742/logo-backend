@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { WorkspaceKind, WorkspaceRole } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { randomToken, sha256 } from '../../common/utils/crypto.util';
+import { cleanPublicToken, randomToken, sha256 } from '../../common/utils/crypto.util';
 import { uniqueSlug } from '../../common/utils/slug.util';
 import { AuditService } from '../audit/audit.service';
 import { MailService } from '../mail/mail.service';
@@ -237,7 +237,8 @@ export class WorkspacesService {
     return toInvitationDto(invitation, token);
   }
 
-  async accept(token: string, user: { id: string }) {
+  async accept(rawToken: string, user: { id: string }) {
+    const token = cleanPublicToken(rawToken);
     const invitation = await this.prisma.invitation.findUnique({
       where: { tokenHash: sha256(token) },
     });

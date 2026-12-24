@@ -89,6 +89,9 @@ export class GoogleLoginDto {
   @Transform(normalizeToken)
   @IsString()
   @MinLength(1)
+  // Un jeton Google réel fait ~1–2 Ko ; au-delà, refus propre avant
+  // toute vérification (le corps JSON accepte jusqu'à 16 Mo).
+  @MaxLength(8192)
   idToken: string;
 
   @ApiPropertyOptional()
@@ -103,6 +106,7 @@ export class TokenDto {
   @Transform(normalizeToken)
   @IsString()
   @MinLength(1)
+  @MaxLength(8192)
   token: string;
 }
 
@@ -118,6 +122,7 @@ export class ResetPasswordDto {
   @Transform(normalizeToken)
   @IsString()
   @MinLength(1)
+  @MaxLength(8192)
   token: string;
 
   @ApiProperty({ minLength: 8 })

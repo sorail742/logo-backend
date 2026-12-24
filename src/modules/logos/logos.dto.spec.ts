@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { ExportLogoDto, GenerateLogosDto, ImportLogoDto, SaveVersionDto } from './logos.dto';
+import { ExportLogoDto, GenerateLogosDto, ImportLogoDto, ListLogosDto, SaveVersionDto } from './logos.dto';
 
 describe('étiquette de version de logo', () => {
   it('réduit les blancs internes avant validation', async () => {
@@ -73,5 +73,16 @@ describe('énumérations de logo', () => {
     expect(await validate(dto)).not.toHaveLength(0);
     const exp = plainToInstance(ExportLogoDto, { formats: ['tiff'], sizes: [300] });
     expect(await validate(exp)).not.toHaveLength(0);
+  });
+});
+
+describe('liste des logos : booléen de requête collé', () => {
+  it('accepte « TRUE »/« false », espaces seuls = absent, texte illisible refusé', async () => {
+    expect(plainToInstance(ListLogosDto, { favorites: ' TRUE ' }).favorites).toBe(true);
+    expect(plainToInstance(ListLogosDto, { favorites: 'false' }).favorites).toBe(false);
+    const blank = plainToInstance(ListLogosDto, { favorites: '   ' });
+    expect(blank.favorites).toBeUndefined();
+    expect(await validate(blank)).toHaveLength(0);
+    expect(await validate(plainToInstance(ListLogosDto, { favorites: 'oui' }))).not.toHaveLength(0);
   });
 });

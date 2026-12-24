@@ -9,7 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { ApparelDesignStatus, PrintTechnique, Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { randomToken } from '../../common/utils/crypto.util';
+import { cleanPublicToken, randomToken } from '../../common/utils/crypto.util';
 import { AuditService } from '../audit/audit.service';
 import { REFERENCE_SIZE, RULES_DISCLAIMER } from './apparel-defaults';
 import {
@@ -335,7 +335,8 @@ export class ApparelService {
     return { token, url: `${this.config.getOrThrow<string>('APP_URL')}/bat/${token}` };
   }
 
-  async publicProof(token: string) {
+  async publicProof(rawToken: string) {
+    const token = cleanPublicToken(rawToken);
     const design = await this.prisma.apparelDesign.findUnique({
       where: { proofToken: token },
       select: {
@@ -367,7 +368,8 @@ export class ApparelService {
   }
 
   /** Approbation horodatée et tracée (adresse IP, nom du signataire). */
-  async approveProof(token: string, approverName: string, ip: string) {
+  async approveProof(rawToken: string, approverName: string, ip: string) {
+    const token = cleanPublicToken(rawToken);
     const design = await this.prisma.apparelDesign.findUnique({ where: { proofToken: token } });
     if (!design) throw new NotFoundException('BAT introuvable ou révoqué');
     if (design.status === 'APPROVED')

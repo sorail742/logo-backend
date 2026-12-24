@@ -64,6 +64,16 @@ const normalizeLanguage = ({ value }: { value: unknown }) => {
   return normalized === '' ? undefined : normalized;
 };
 
+/** Identifiant collé (espaces aux bords, majuscules) : forme canonique minuscule. */
+const normalizeUuid = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
+
+/** Identifiant facultatif : espaces seuls = absent ; `null` explicite conservé. */
+const normalizeOptionalUuid = ({ value }: { value: unknown }) => {
+  const normalized = normalizeUuid({ value });
+  return normalized === '' ? undefined : normalized;
+};
+
 export class GenerateNamesDto {
   @ApiPropertyOptional({ example: 'plus court', description: 'Retour pour relancer (NOM-13)' })
   // Retour de relance relu = retour envoyé au fournisseur : blancs
@@ -78,20 +88,32 @@ export class GenerateNamesDto {
     description: '« Plus proche de celui-ci » : identifiant d’un nom du projet',
   })
   @IsOptional()
+  @Transform(normalizeOptionalUuid)
   @IsUUID()
   referenceNameId?: string;
 }
 
+
+/** Booléen de requête collé (« TRUE », « false ») ; autre texte refusé par IsBoolean. */
+const normalizeBooleanQuery = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === '') return undefined;
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return value;
+};
+
 export class ListNamesDto {
   @ApiPropertyOptional()
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Transform(normalizeBooleanQuery)
   @IsBoolean()
   favorites?: boolean;
 
   @ApiPropertyOptional({ description: 'Inclure les noms rejetés (exclus par défaut)' })
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Transform(normalizeBooleanQuery)
   @IsBoolean()
   rejected?: boolean;
 }
@@ -124,6 +146,7 @@ export class VoteDto {
 
 export class ChooseNameDto {
   @ApiProperty()
+  @Transform(normalizeUuid)
   @IsUUID()
   nameId: string;
 }

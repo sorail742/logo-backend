@@ -1,12 +1,18 @@
 import {
   BadRequestException,
   Injectable,
+  NotFoundException,
   PayloadTooLargeException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { JobKind, Prisma } from '@prisma/client';
+import { JobKind, Prisma, type StudioDesign } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { designDocSchema, MAX_DOC_BYTES, type DesignDoc } from '../../render/design-doc';
+import {
+  designDocSchema,
+  exportablePageIndices,
+  MAX_DOC_BYTES,
+  type DesignDoc,
+} from '../../render/design-doc';
 import { sanitizeSvg } from '../../render/svg';
 import { JobsService } from '../jobs/jobs.service';
 import type {
@@ -22,15 +28,32 @@ interface Ctx {
   actorId: string;
 }
 
-/** Entrée d'une tâche DESIGN_EXPORT. */
+/** Entrée d'une tâche DESIGN_EXPORT (pages déjà résolues, masquées exclues). */
 export interface StudioExportInput {
   designId: string;
-  format: 'pdf' | 'svg';
+  format: 'pdf' | 'svg' | 'jpg';
   pages: number[];
   cropMarks: boolean;
+  includeNotes?: boolean;
+  quality?: number;
 }
 
+/** Instantanés conservés par création ; les plus anciens sont purgés. */
+export const MAX_STUDIO_VERSIONS = 20;
+
 const SUMMARY_ORDER = [{ updatedAt: 'desc' as const }, { id: 'desc' as const }];
+
+/** Sérialisation stable (clés triées) pour comparer deux documents. */
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : 1));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
 
 /** Studio de création : publications, affiches, flyers, cartes, présentations (documents). */
 @Injectable()
@@ -70,9 +93,17 @@ export class StudioService {
     return doc;
   }
 
-  async list(projectId: string) {
+  /** Création active (hors corbeille) ou 404 : une création supprimée n'existe plus. */
+  private async findActive(designId: string): Promise<StudioDesign> {
+    const design = await this.prisma.studioDesign.findUnique({ where: { id: designId } });
+    if (!design || design.deletedAt) throw new NotFoundException('Création introuvable');
+    return design;
+  }
+
+  /** Liste d'un projet : créations actives, ou corbeille seule avec trash. */
+  async list(projectId: string, trash = false) {
     const rows = await this.prisma.studioDesign.findMany({
-      where: { projectId },
+      where: { projectId, deletedAt: trash ? { not: null } : null },
       orderBy: SUMMARY_ORDER,
       take: 200,
     });
@@ -97,14 +128,50 @@ export class StudioService {
   }
 
   async get(designId: string) {
-    return toStudioDesign(
-      await this.prisma.studioDesign.findUniqueOrThrow({ where: { id: designId } }),
-    );
+    return toStudioDesign(await this.findActive(designId));
+  }
+
+  /**
+   * Instantané de l'état courant avant qu'il soit remplacé, sauf s'il est déjà
+   * le dernier instantané (sauvegardes automatiques répétées). Plafond de
+   * MAX_STUDIO_VERSIONS : les plus anciens sont purgés.
+   */
+  private async snapshot(design: StudioDesign) {
+    const latest = await this.prisma.studioDesignVersion.findFirst({
+      where: { designId: design.id },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { doc: true },
+    });
+    if (latest && stableStringify(latest.doc) === stableStringify(design.doc)) return;
+    await this.prisma.studioDesignVersion.create({
+      data: {
+        designId: design.id,
+        name: design.name,
+        doc: design.doc as Prisma.InputJsonValue,
+        thumbnail: design.thumbnail,
+      },
+    });
+    const stale = await this.prisma.studioDesignVersion.findMany({
+      where: { designId: design.id },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: MAX_STUDIO_VERSIONS,
+      select: { id: true },
+    });
+    if (stale.length) {
+      await this.prisma.studioDesignVersion.deleteMany({
+        where: { id: { in: stale.map((v) => v.id) } },
+      });
+    }
   }
 
   /** Sauvegarde (automatique côté éditeur) : nom, document, aperçu. */
   async update(designId: string, dto: UpdateStudioDesignDto) {
+    const current = await this.findActive(designId);
     const doc = dto.doc ? this.parseDoc(dto.doc) : undefined;
+    // Le document change : l'ancien part dans l'historique avant d'être écrasé.
+    if (doc && stableStringify(doc) !== stableStringify(current.doc)) {
+      await this.snapshot(current);
+    }
     const design = await this.prisma.studioDesign.update({
       where: { id: designId },
       data: {
@@ -121,7 +188,7 @@ export class StudioService {
   }
 
   async duplicate(designId: string, actorId: string) {
-    const source = await this.prisma.studioDesign.findUniqueOrThrow({ where: { id: designId } });
+    const source = await this.findActive(designId);
     const copy = await this.prisma.studioDesign.create({
       data: {
         projectId: source.projectId,
@@ -137,28 +204,120 @@ export class StudioService {
     return toStudioDesign(copy);
   }
 
-  async remove(designId: string) {
-    await this.prisma.studioDesign.delete({ where: { id: designId } });
+  /** Favori / non-favori ; renvoie le résumé à jour. */
+  async setFavorite(designId: string, isFavorite: boolean) {
+    await this.findActive(designId);
+    const design = await this.prisma.studioDesign.update({
+      where: { id: designId },
+      data: { isFavorite },
+    });
+    return toStudioSummary(design);
   }
 
-  /** PDF (impression, traits de coupe) ou SVG vectorisé, produit par le worker (0 crédit). */
+  /** Suppression douce : la création part à la corbeille, restaurable. */
+  async remove(designId: string) {
+    await this.findActive(designId);
+    await this.prisma.studioDesign.update({
+      where: { id: designId },
+      data: { deletedAt: new Date() },
+    });
+  }
+
+  /** Sortie de corbeille ; déjà active = résumé inchangé (idempotent). */
+  async undelete(designId: string) {
+    const design = await this.prisma.studioDesign.findUnique({ where: { id: designId } });
+    if (!design) throw new NotFoundException('Création introuvable');
+    if (!design.deletedAt) return toStudioSummary(design);
+    const restored = await this.prisma.studioDesign.update({
+      where: { id: designId },
+      data: { deletedAt: null },
+    });
+    return toStudioSummary(restored);
+  }
+
+  /** Historique : instantanés du plus récent au plus ancien, sans les documents. */
+  async listVersions(designId: string) {
+    await this.findActive(designId);
+    const rows = await this.prisma.studioDesignVersion.findMany({
+      where: { designId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: MAX_STUDIO_VERSIONS,
+      select: { id: true, name: true, createdAt: true, doc: true },
+    });
+    return rows.map(({ doc, ...version }) => ({
+      ...version,
+      pageCount: (doc as unknown as DesignDoc).pages?.length ?? 0,
+    }));
+  }
+
+  private async findVersion(designId: string, versionId: string) {
+    const design = await this.findActive(designId);
+    const version = await this.prisma.studioDesignVersion.findFirst({
+      where: { id: versionId, designId },
+    });
+    if (!version) throw new NotFoundException('Version introuvable');
+    return { design, version };
+  }
+
+  /** Restaure un instantané ; l'état courant est d'abord mis dans l'historique. */
+  async restoreVersion(designId: string, versionId: string) {
+    const { design, version } = await this.findVersion(designId, versionId);
+    await this.snapshot(design);
+    const doc = version.doc as unknown as DesignDoc;
+    const restored = await this.prisma.studioDesign.update({
+      where: { id: designId },
+      data: {
+        name: version.name,
+        doc: version.doc as Prisma.InputJsonValue,
+        thumbnail: version.thumbnail,
+        width: Math.round(doc.width),
+        height: Math.round(doc.height),
+      },
+    });
+    return toStudioDesign(restored);
+  }
+
+  /** Duplique un instantané en nouvelle création du même projet (résumé). */
+  async duplicateVersion(designId: string, versionId: string, actorId: string) {
+    const { design, version } = await this.findVersion(designId, versionId);
+    const doc = version.doc as unknown as DesignDoc;
+    const copy = await this.prisma.studioDesign.create({
+      data: {
+        projectId: design.projectId,
+        name: `${version.name} (copie)`.slice(0, 120),
+        format: design.format,
+        width: Math.round(doc.width),
+        height: Math.round(doc.height),
+        doc: version.doc as Prisma.InputJsonValue,
+        thumbnail: version.thumbnail,
+        createdById: actorId,
+      },
+    });
+    return toStudioSummary(copy);
+  }
+
+  /** PDF, SVG ou JPG, produit par le worker (0 crédit). Pages masquées exclues. */
   async requestExport(
     ctx: Ctx,
     designId: string,
     dto: ExportStudioDesignDto,
     idempotencyKey: string,
   ) {
-    const design = await this.prisma.studioDesign.findUniqueOrThrow({
-      where: { id: designId },
-      select: { doc: true },
-    });
-    const pageCount = (design.doc as unknown as DesignDoc).pages.length;
-    const pages = [...new Set(dto.pages ?? [])].filter((i) => i < pageCount).sort((a, b) => a - b);
+    const design = await this.findActive(designId);
+    const doc = design.doc as unknown as DesignDoc;
+    const pages = exportablePageIndices(doc, dto.pages);
+    if (!pages.length) {
+      throw new BadRequestException(
+        'Aucune page visible à exporter : toutes les pages sont masquées ou hors de la sélection',
+      );
+    }
     const input: StudioExportInput = {
       designId,
       format: dto.format,
       pages,
       cropMarks: dto.cropMarks ?? false,
+      includeNotes: dto.includeNotes ?? false,
+      quality: dto.quality ?? 92,
     };
     return this.jobs.enqueue({
       workspaceId: ctx.workspaceId,

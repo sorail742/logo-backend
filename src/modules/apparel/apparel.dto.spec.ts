@@ -88,6 +88,19 @@ describe('membres d’effectif textile', () => {
     expect(await validate(saved)).toHaveLength(0);
   });
 
+  it('numéro collé trimé, espaces seuls = aucun numéro, illisible refusé', async () => {
+    const entry = (number: unknown) =>
+      plainToInstance(SaveRosterDto, {
+        name: 'Effectif',
+        entries: [{ playerName: 'A', displayName: 'A', size: 'M', number }],
+      });
+    expect(entry(' 10 ').entries[0].number).toBe('10');
+    expect(await validate(entry(' 10 '))).toHaveLength(0);
+    expect(entry('   ').entries[0].number).toBeNull();
+    expect(await validate(entry('   '))).toHaveLength(0);
+    expect(await validate(entry(' 1a '))).not.toHaveLength(0);
+  });
+
   it('refuse un membre aux champs faits d’espaces, poste d’espaces = absent', async () => {
     const saved = plainToInstance(SaveRosterDto, {
       name: 'Effectif',
@@ -258,6 +271,40 @@ describe('énumérations textile', () => {
     expect(tpl.zones[0].view).toBe('FRONT');
     expect(tpl.zones[0].scaling).toBe('PROPORTIONAL');
     expect(await validate(tpl)).toHaveLength(0);
+  });
+
+  it('ordre de taille borné 0–49 et listes tailles/zones plafonnées à 50', async () => {
+    const tpl = (sortOrder: number, sizes = 1, zones = 1) =>
+      plainToInstance(AdminTemplateDto, {
+        category: 'TSHIRT', name: 'T-shirt', views: { FRONT: 'templates/tshirt/front.svg' },
+        sizes: Array.from({ length: sizes }, (_, i) => ({
+          label: `T${i}`, chestWidthMm: 500, bodyLengthMm: 700, sortOrder: i === 0 ? sortOrder : i,
+        })),
+        zones: Array.from({ length: zones }, (_, i) => ({
+          key: `zone_${i}`, view: 'FRONT', label: `Zone ${i}`, offsetXMm: 0, offsetYMm: 100,
+          maxWidthMm: 300, maxHeightMm: 300, scaling: 'FIXED',
+        })),
+      });
+    expect(await validate(tpl(0))).toHaveLength(0);
+    expect(await validate(tpl(49))).toHaveLength(0);
+    expect(await validate(tpl(-1))).not.toHaveLength(0);
+    expect(await validate(tpl(50))).not.toHaveLength(0);
+    expect(await validate(tpl(2_147_483_648))).not.toHaveLength(0);
+    expect(await validate(tpl(0, 51))).not.toHaveLength(0);
+    expect(await validate(tpl(0, 1, 51))).not.toHaveLength(0);
+  });
+
+  it('ordre d’élément borné 0–99 (100 éléments max), hors borne refusé', async () => {
+    const el = (zIndex: number) =>
+      plainToInstance(DesignElementDto, {
+        zoneKey: 'front_center', kind: 'LOGO', content: {},
+        widthMm: 100, heightMm: 100, offsetXMm: 0, offsetYMm: 0, zIndex,
+      });
+    expect(await validate(el(0))).toHaveLength(0);
+    expect(await validate(el(99))).toHaveLength(0);
+    expect(await validate(el(-1))).not.toHaveLength(0);
+    expect(await validate(el(100))).not.toHaveLength(0);
+    expect(await validate(el(2_147_483_648))).not.toHaveLength(0);
   });
 
   it('technique d’espaces = absente en mise à jour, inconnue toujours refusée', async () => {

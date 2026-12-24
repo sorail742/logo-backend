@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -30,6 +31,7 @@ export class WorkspacesController {
   constructor(private readonly workspaces: WorkspacesService) {}
 
   @Get('workspaces')
+  @Header('Cache-Control', 'private, no-store')
   list(@CurrentUser() user: AuthUser) {
     return this.workspaces.list(user.id);
   }
@@ -40,6 +42,7 @@ export class WorkspacesController {
   }
 
   @Get('workspaces/:wid')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   get(
     @Param('wid', ParseUUIDPipe) wid: string,
@@ -72,6 +75,7 @@ export class WorkspacesController {
   }
 
   @Get('workspaces/:wid/members')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('VIEWER')
   members(@Param('wid', ParseUUIDPipe) wid: string) {
     return this.workspaces.members(wid);
@@ -102,6 +106,8 @@ export class WorkspacesController {
   }
 
   @Get('workspaces/:wid/invitations')
+  // Liens d'invitation (jetons) : jamais servis depuis un cache.
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('OWNER')
   invitations(@Param('wid', ParseUUIDPipe) wid: string) {
     return this.workspaces.invitations(wid);

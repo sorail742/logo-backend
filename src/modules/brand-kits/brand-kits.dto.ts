@@ -16,6 +16,9 @@ export class ShareKitDto {
   enabled!: boolean;
 
   @ApiPropertyOptional({ description: 'Mot de passe facultatif (4 à 100 caractères)' })
+  // Révocation (enabled=false) : les champs du formulaire sont ignorés,
+  // un mot de passe périmé ne doit jamais empêcher de couper le lien.
+  @ValidateIf((o: ShareKitDto) => o.enabled)
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() || undefined : value,
   )
@@ -30,7 +33,7 @@ export class ShareKitDto {
     typeof value === 'string' ? value.trim() || null : value,
   )
   @IsOptional()
-  @ValidateIf((_o, value) => value !== null)
+  @ValidateIf((o: ShareKitDto, value) => o.enabled && value !== null)
   @IsISO8601()
   expiresAt?: string | null;
 }

@@ -2,6 +2,7 @@ import { Controller, Get, HttpStatus, NotFoundException, Query, Req, Res } from 
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { Public } from '../decorators';
+import { maskSensitiveUrl } from '../utils/log-url.util';
 import { contentDisposition, StorageService, type SignedFileQuery } from './storage.service';
 
 /**
@@ -40,7 +41,7 @@ export class StorageController {
           title: HttpStatus[HttpStatus.NOT_FOUND],
           status: HttpStatus.NOT_FOUND,
           detail: 'Fichier introuvable',
-          instance: req.originalUrl,
+          instance: maskSensitiveUrl(req.originalUrl),
         });
       },
     );

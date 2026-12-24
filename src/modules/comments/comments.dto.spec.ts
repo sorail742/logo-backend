@@ -28,3 +28,32 @@ describe('texte de commentaire', () => {
     expect(await validate(list)).toHaveLength(0);
   });
 });
+
+describe('identifiants de commentaire collés', () => {
+  it('cible et parent trimés en minuscules, parent blanc = absent, illisible refusé', async () => {
+    const dto = plainToInstance(CreateCommentDto, {
+      targetType: 'PROJECT',
+      targetId: '  AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA\n',
+      body: 'Beau.',
+      parentId: '   ',
+    });
+    expect(dto.targetId).toBe('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    expect(dto.parentId).toBeUndefined();
+    expect(await validate(dto)).toHaveLength(0);
+    const bad = plainToInstance(CreateCommentDto, { ...base, targetId: ' pas-un-id ', body: 'Beau.' });
+    expect((await validate(bad)).length).toBeGreaterThan(0);
+    const list = plainToInstance(ListCommentsDto, { targetId: '  ' });
+    expect(list.targetId).toBeUndefined();
+    expect(await validate(list)).toHaveLength(0);
+  });
+});
+
+describe('épingle de commentaire', () => {
+  it('pageId trimé (casse conservée), pageId blanc refusé', async () => {
+    const dto = plainToInstance(CreateCommentDto, { ...base, body: 'Ici.', anchor: { pageId: '  Page-1\n', x: 0.5, y: 0.25 } });
+    expect(dto.anchor?.pageId).toBe('Page-1');
+    expect(await validate(dto)).toHaveLength(0);
+    const bad = plainToInstance(CreateCommentDto, { ...base, body: 'Ici.', anchor: { pageId: '   ', x: 0.5, y: 0.25 } });
+    expect((await validate(bad)).length).toBeGreaterThan(0);
+  });
+});

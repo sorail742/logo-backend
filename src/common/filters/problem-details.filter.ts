@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
+import { maskSensitiveUrl } from '../utils/log-url.util';
 
 /** Toutes les erreurs au format application/problem+json (RFC 7807, §13.1). */
 @Catch()
@@ -62,7 +63,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
         title: HttpStatus[status] ?? 'Error',
         status,
         detail,
-        instance: req.originalUrl,
+        instance: maskSensitiveUrl(req.originalUrl),
         ...extra,
       });
   }

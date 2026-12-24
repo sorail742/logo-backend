@@ -76,6 +76,7 @@ export class BillingController {
 
   @ApiBearerAuth()
   @Get('workspaces/:wid/ledger')
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('OWNER', { staff: 'SUPPORT' })
   async ledger(@Param('wid', ParseUUIDPipe) wid: string, @Query() q: CursorPaginationDto) {
     const rows = await this.prisma.creditLedgerEntry.findMany({
