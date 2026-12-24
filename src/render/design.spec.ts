@@ -179,4 +179,52 @@ describe('rendu serveur des créations du Studio', () => {
     expect(pdf.toString('latin1')).toContain('/Subtype /Image');
     // Tramage 300 dpi : plus lent que le délai Jest par défaut (5 s).
   }, 15_000);
+
+  it('effets de texte écho, néon, levé, marqueurs et ancrage rendus côté serveur', () => {
+    const echo = doc();
+    echo.pages[0].elements = [
+      text({ effect: { kind: 'echo', color: '#f59e0b', offset: 6, blur: 0, opacity: 0.9 } }),
+    ];
+    const echoSvg = renderDesignPage(echo, 0);
+    // Trois copies décalées derrière le texte principal.
+    expect(echoSvg).toContain('translate(18 18)');
+    expect(echoSvg).toContain('fill="#f59e0b"');
+
+    const neon = doc();
+    neon.pages[0].elements = [
+      text({ effect: { kind: 'neon', color: '#10b981', offset: 0, blur: 20, opacity: 0.95 } }),
+    ];
+    const neonSvg = renderDesignPage(neon, 0);
+    expect(neonSvg).toContain('feGaussianBlur');
+    expect(pageNeedsRaster(neon.pages[0])).toBe(true);
+
+    const list = doc();
+    list.pages[0].elements = [
+      text({
+        text: 'Riz\nHuile',
+        lines: ['Riz', 'Huile'],
+        listMarker: 'check',
+        verticalAlign: 'bottom',
+        height: 400,
+        uppercase: false,
+      }),
+    ];
+    const listSvg = renderDesignPage(list, 0);
+    expect(listSvg).toContain('translate(0 ');
+    // Document borné : un effet démesuré est refusé.
+    const bad = doc();
+    bad.pages[0].elements = [
+      text({ effect: { kind: 'echo', color: '#f59e0b', offset: 5000, blur: 0, opacity: 2 } }),
+    ];
+    expect(designDocSchema.safeParse(bad).success).toBe(false);
+    const good = doc();
+    good.pages[0].elements = [
+      text({
+        effect: { kind: 'lift', color: '#94a3b8', offset: 8, blur: 4, opacity: 0.9 },
+        listMarker: 'number',
+        verticalAlign: 'middle',
+      }),
+    ];
+    expect(designDocSchema.safeParse(good).success).toBe(true);
+  });
 });

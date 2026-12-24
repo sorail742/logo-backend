@@ -15,6 +15,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { WorkspaceRole } from '@prisma/client';
 import type { AuthUser, WorkspaceContext } from '../../common/auth-user';
 import { ClientIp, CurrentUser, CurrentWorkspace, WorkspaceAccess } from '../../common/decorators';
@@ -49,6 +50,8 @@ export class ProjectsController {
   }
 
   @Post('workspaces/:wid/projects')
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @WorkspaceAccess('EDITOR')
   async create(
     @Param('wid', ParseUUIDPipe) wid: string,
@@ -113,6 +116,8 @@ export class ProjectsController {
   }
 
   @Post('projects/:pid/duplicate')
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @WorkspaceAccess('EDITOR')
   duplicate(@Param('pid', ParseUUIDPipe) pid: string, @CurrentUser() user: AuthUser) {
     return this.projects.duplicate(pid, user.id);
