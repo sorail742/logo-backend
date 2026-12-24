@@ -47,16 +47,19 @@ export class ApparelController {
   constructor(private readonly apparel: ApparelService) {}
 
   @Get('apparel/templates')
+  @Header('Cache-Control', 'private, max-age=60')
   templates() {
     return this.apparel.templates();
   }
 
   @Get('apparel/templates/:tid')
+  @Header('Cache-Control', 'private, max-age=60')
   template(@Param('tid', ParseUUIDPipe) tid: string) {
     return this.apparel.template(tid);
   }
 
   @Get('apparel/rule-presets')
+  @Header('Cache-Control', 'private, max-age=60')
   rulePresets() {
     return this.apparel.rulePresets();
   }

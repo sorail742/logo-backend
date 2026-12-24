@@ -124,6 +124,7 @@ export class SignaturesController {
 
   @Public()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
   @Post('public/email-signature')
   @HttpCode(HttpStatus.OK)
   publicEmail(@Body() dto: PublicEmailSignatureDto) {
