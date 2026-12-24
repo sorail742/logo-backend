@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseIntPipe, Query, Res } from '@nestjs/common';
+import { Controller, Get, Header, Param, ParseIntPipe, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiProduces, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Transform } from 'class-transformer';
@@ -138,16 +138,22 @@ export class LibraryController {
   }
 
   @Get('icons')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, max-age=60')
   icons(@Query() dto: SearchIconsDto) {
     return searchIcons(dto.q ?? '').map(toIconDto);
   }
 
   @Get('fonts')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, max-age=60')
   fonts() {
     return FONTS.map(toFontDto);
   }
 
   @Get('templates')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, max-age=60')
   async templates(@Query() dto: ListTemplatesDto) {
     const rows = await this.prisma.template.findMany({
       where: { isActive: true, ...(dto.kind && { kind: dto.kind }) },

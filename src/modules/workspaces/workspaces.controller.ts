@@ -114,12 +114,16 @@ export class WorkspacesController {
   }
 
   @Post('workspaces/:wid/invitations')
+  // Le lien créé porte un jeton : jamais servi depuis un cache.
+  @Header('Cache-Control', 'private, no-store')
   @WorkspaceAccess('OWNER')
   invite(@Param('wid', ParseUUIDPipe) wid: string, @Body() dto: CreateInvitationDto) {
     return this.workspaces.invite(wid, dto);
   }
 
   @Post('invitations/:token/accept')
+  // Acceptation par jeton personnel : réponse jamais mise en cache.
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   accept(@Param('token') token: string, @CurrentUser() user: AuthUser) {
     return this.workspaces.accept(token, user);
