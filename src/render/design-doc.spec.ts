@@ -381,6 +381,18 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
     const fake = `data:font/woff;base64,${Buffer.from('pas une police du tout').toString('base64')}`;
     expect(designDocSchema.safeParse(withFont([{ ...font, src: fake }])).success).toBe(false);
     expect(designDocSchema.safeParse(withFont(Array(5).fill(font))).success).toBe(false);
+    // WOFF2 réel (fichier @fontsource installé, aucun binaire versionné) : accepté et rendu en tracés.
+    const woff2 = readFileSync(join(__dirname, '..', '..', 'node_modules', '@fontsource', 'lato', 'files', 'lato-latin-700-normal.woff2'));
+    const font2 = { id: 'ma-police-2', name: 'Ma police 2', format: 'woff2', src: `data:font/woff2;base64,${woff2.toString('base64')}` };
+    const text2 = { ...text, fontId: 'custom:ma-police-2' };
+    const parsed2 = designDocSchema.parse(withFont([font2], [text2]));
+    const svg2 = renderDesignPage(parsed2, 0, {});
+    expect(svg2).toContain('<path d="M');
+    expect(svg2).not.toContain('Conakry</');
+    // WOFF2 mensonger (octets WOFF annoncés woff2) et faux WOFF2 : refusés.
+    expect(designDocSchema.safeParse(withFont([{ ...font2, src: src.replace('font/woff', 'font/woff2') }], [text2])).success).toBe(false);
+    const fake2 = `data:font/woff2;base64,${Buffer.from('wOF2 pas une police').toString('base64')}`;
+    expect(designDocSchema.safeParse(withFont([{ ...font2, src: fake2 }], [text2])).success).toBe(false);
   });
 
   it('GIF animé : accepté tel quel, faux GIF refusé, joint aux exports fixes', () => {

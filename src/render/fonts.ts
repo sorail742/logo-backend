@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import opentype from 'opentype.js';
+import fontkit from 'fontkit';
 
 // Bibliothèque interne de polices (§5.5), licence OFL. Le manifeste vit dans assets/fonts ;
 // les fichiers WOFF viennent des paquets npm @fontsource déclarés en dépendances (résolus
@@ -71,7 +72,7 @@ export function isLibraryFont(id: string) {
 
 /** Police personnalisée importée par l'utilisateur, référencée « custom:<id> ». */
 export const CUSTOM_FONT_PREFIX = 'custom:';
-export type CustomFontFormat = 'ttf' | 'otf' | 'woff';
+export type CustomFontFormat = 'ttf' | 'otf' | 'woff' | 'woff2';
 
 export function isCustomFontId(id: string) {
   return /^custom:[\w-]{1,40}$/.test(id);
@@ -81,13 +82,79 @@ export function isCustomFontId(id: string) {
 export const CUSTOM_FONT_ASCENT = 0.95;
 export const CUSTOM_FONT_DESCENT = 0.25;
 
-const customCache = new Map<string, opentype.Font | null>();
+/** Police prête à mettre en forme : bibliothèque, importée TTF/OTF/WOFF ou WOFF2. */
+export interface GlyphFont {
+  unitsPerEm: number;
+  capHeightUnits: number;
+  hasChar(char: string): boolean;
+  glyph(char: string): { advanceWidth: number; path(x: number, baseline: number, size: number): string };
+  kerning(previous: string, char: string): number;
+}
+
+function opentypeGlyphFont(font: opentype.Font): GlyphFont {
+  const os2 = (font.tables as { os2?: { sCapHeight?: number } }).os2;
+  return {
+    unitsPerEm: font.unitsPerEm,
+    capHeightUnits: os2?.sCapHeight || font.unitsPerEm * 0.7,
+    hasChar: (char) => font.charToGlyphIndex(char) > 0,
+    glyph: (char) => {
+      const glyph = font.charToGlyph(char);
+      return {
+        advanceWidth: glyph.advanceWidth ?? 0,
+        path: (x, baseline, size) => glyph.getPath(x, baseline, size).toPathData(2),
+      };
+    },
+    kerning: (previous, char) => font.getKerningValue(font.charToGlyph(previous), font.charToGlyph(char)),
+  };
+}
+
+/** WOFF2 (brotli, tables transformées) : fontkit décompresse et donne les tracés réels. */
+function woff2GlyphFont(bytes: Buffer): GlyphFont | null {
+  try {
+    const font = fontkit.create(bytes);
+    if (!font || typeof font.glyphForCodePoint !== 'function') return null;
+    if (!(font.unitsPerEm > 0) || !(font.numGlyphs > 1)) return null;
+    const num = (v: number) => Math.round(v * 100) / 100;
+    return {
+      unitsPerEm: font.unitsPerEm,
+      capHeightUnits: font.capHeight || font.unitsPerEm * 0.7,
+      hasChar: (char) => font.hasGlyphForCodePoint(char.codePointAt(0) ?? 0),
+      glyph: (char) => {
+        const glyph = font.glyphForCodePoint(char.codePointAt(0) ?? 0);
+        return {
+          advanceWidth: glyph.advanceWidth ?? 0,
+          path: (x, baseline, size) => {
+            const scale = size / font.unitsPerEm;
+            const px = (v: number) => num(x + v * scale);
+            const py = (v: number) => num(baseline - v * scale);
+            let d = '';
+            for (const cmd of glyph.path.commands) {
+              const a = cmd.args;
+              if (cmd.command === 'moveTo') d += `M${px(a[0])} ${py(a[1])}`;
+              else if (cmd.command === 'lineTo') d += `L${px(a[0])} ${py(a[1])}`;
+              else if (cmd.command === 'quadraticCurveTo') d += `Q${px(a[0])} ${py(a[1])} ${px(a[2])} ${py(a[3])}`;
+              else if (cmd.command === 'bezierCurveTo') d += `C${px(a[0])} ${py(a[1])} ${px(a[2])} ${py(a[3])} ${px(a[4])} ${py(a[5])}`;
+              else if (cmd.command === 'closePath') d += 'Z';
+            }
+            return d;
+          },
+        };
+      },
+      kerning: () => 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const customCache = new Map<string, GlyphFont | null>();
 
 /** Format réel d'après les octets de tête, jamais d'après l'extension annoncée. */
 export function customFontFormat(bytes: Buffer): CustomFontFormat | null {
   if (bytes.length < 4) return null;
   const magic = bytes.subarray(0, 4).toString('latin1');
   if (magic === 'wOFF') return 'woff';
+  if (magic === 'wOF2') return 'woff2';
   if (magic === 'OTTO') return 'otf';
   if (magic === 'true' || magic === 'typ1' || bytes.readUInt32BE(0) === 0x00010000) return 'ttf';
   return null;
@@ -97,25 +164,29 @@ export function customFontFormat(bytes: Buffer): CustomFontFormat | null {
  * Analyse une police importée (data URL bornée par design-doc) : signature
  * vérifiée, fichier réellement parsé par opentype.js, glyphes présents.
  * Retourne null si le fichier est illisible ou n'est pas une police TTF,
- * OTF ou WOFF. Résultat mis en cache borné par empreinte du contenu.
+ * OTF, WOFF ou WOFF2. Résultat mis en cache borné par empreinte du contenu.
  */
-export function parseCustomFont(src: string): { font: opentype.Font; format: CustomFontFormat } | null {
-  const match = /^data:font\/(ttf|otf|woff);base64,([A-Za-z0-9+/=]+)$/.exec(src);
+export function parseCustomFont(src: string): { font: GlyphFont; format: CustomFontFormat } | null {
+  const match = /^data:font\/(ttf|otf|woff2?);base64,([A-Za-z0-9+/=]+)$/.exec(src);
   if (!match) return null;
   const key = createHash('sha256').update(src).digest('hex');
   const cached = customCache.get(key);
   if (cached !== undefined) {
     return cached ? { font: cached, format: match[1] as CustomFontFormat } : null;
   }
-  let parsed: opentype.Font | null = null;
+  let parsed: GlyphFont | null = null;
   let format: CustomFontFormat | null = null;
   try {
     const bytes = Buffer.from(match[2], 'base64');
     format = customFontFormat(bytes);
     if (format && format === match[1]) {
-      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      const font = opentype.parse(buffer);
-      if (font.unitsPerEm > 0 && font.glyphs.length > 1) parsed = font;
+      if (format === 'woff2') {
+        parsed = woff2GlyphFont(bytes);
+      } else {
+        const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        const font = opentype.parse(buffer);
+        if (font.unitsPerEm > 0 && font.glyphs.length > 1) parsed = opentypeGlyphFont(font);
+      }
     }
   } catch {
     parsed = null;
@@ -162,7 +233,7 @@ function fontChain(id: string, weight: number): opentype.Font[] {
 export interface TextStyle {
   fontId: string;
   /** Police importée déjà parsée (fontId « custom:<id> ») ; repli bibliothèque ensuite. */
-  customFont?: opentype.Font;
+  customFont?: GlyphFont;
   weight: number;
   size: number;
   /** Espacement ajouté entre deux caractères, en px. */
@@ -184,31 +255,29 @@ export interface ShapedText {
 
 /** Met en forme une ligne de texte (crénage, repli par caractère) et la convertit en tracés. */
 export function shapeText(text: string, style: TextStyle): ShapedText {
-  const chain = style.customFont
-    ? [style.customFont, ...fontChain(FALLBACK_FONT, style.weight)]
-    : fontChain(style.fontId, style.weight);
+  const chain: GlyphFont[] = style.customFont
+    ? [style.customFont, ...fontChain(FALLBACK_FONT, style.weight).map(opentypeGlyphFont)]
+    : fontChain(style.fontId, style.weight).map(opentypeGlyphFont);
   const primary = chain[0];
   const spacing = style.letterSpacing ?? 0;
-  const glyphs: { font: opentype.Font; glyph: opentype.Glyph; x: number; advance: number }[] = [];
+  const glyphs: { glyph: ReturnType<GlyphFont['glyph']>; x: number; advance: number }[] = [];
 
   let x = 0;
-  let previous: { font: opentype.Font; glyph: opentype.Glyph } | null = null;
+  let previous: { font: GlyphFont; char: string } | null = null;
   for (const char of Array.from(text)) {
-    const font = chain.find((f) => f.charToGlyphIndex(char) > 0) ?? primary;
-    const glyph = font.charToGlyph(char);
+    const font = chain.find((f) => f.hasChar(char)) ?? primary;
+    const glyph = font.glyph(char);
     const scale = style.size / font.unitsPerEm;
     if (previous) {
       x += spacing;
-      if (previous.font === font) x += font.getKerningValue(previous.glyph, glyph) * scale;
+      if (previous.font === font) x += font.kerning(previous.char, char) * scale;
     }
-    glyphs.push({ font, glyph, x, advance: (glyph.advanceWidth ?? 0) * scale });
-    x += (glyph.advanceWidth ?? 0) * scale;
-    previous = { font, glyph };
+    glyphs.push({ glyph, x, advance: glyph.advanceWidth * scale });
+    x += glyph.advanceWidth * scale;
+    previous = { font, char };
   }
 
-  const os2 = (primary.tables as { os2?: { sCapHeight?: number } }).os2;
-  const capHeight =
-    ((os2?.sCapHeight || primary.unitsPerEm * 0.7) / primary.unitsPerEm) * style.size;
+  const capHeight = (primary.capHeightUnits / primary.unitsPerEm) * style.size;
   const width = x;
 
   return {
@@ -218,14 +287,14 @@ export function shapeText(text: string, style: TextStyle): ShapedText {
       const offset = { start: 0, middle: width / 2, end: width }[anchor];
       const start = originX - offset;
       return glyphs
-        .map(({ glyph, x: gx }) => glyph.getPath(start + gx, baseline, style.size).toPathData(2))
+        .map(({ glyph, x: gx }) => glyph.path(start + gx, baseline, style.size))
         .filter(Boolean)
         .join('');
     },
     glyphs() {
       return glyphs.map(({ glyph, x: gx, advance }) => ({
         x: gx + advance / 2,
-        d: glyph.getPath(-advance / 2, 0, style.size).toPathData(2),
+        d: glyph.path(-advance / 2, 0, style.size),
       }));
     },
   };

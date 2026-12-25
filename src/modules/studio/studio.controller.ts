@@ -15,6 +15,7 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
   Sse,
 } from '@nestjs/common';
@@ -23,7 +24,7 @@ import { Throttle } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
 import { defer, interval, map, merge, of, type Observable } from 'rxjs';
 import type { AuthUser, WorkspaceContext } from '../../common/auth-user';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { CurrentUser, CurrentWorkspace, Public, WorkspaceAccess } from '../../common/decorators';
 import { AuditService } from '../audit/audit.service';
 import { projectEvent } from '../projects/project-activity';
@@ -34,6 +35,7 @@ import {
   FavoriteStudioDesignDto,
   GenerateStudioImagesDto,
   ListStudioDesignsDto,
+  SetWebPasswordDto,
   StudioPresenceDto,
   StudioTranslateDto,
   StudioWritingDto,
@@ -323,6 +325,17 @@ export class StudioController {
     return state;
   }
 
+  /** Mot de passe du site publié : posé, changé ou retiré (null), inclus. */
+  @Post('studio-designs/:sdid/website/password')
+  @WorkspaceAccess('EDITOR')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async setWebPassword(@Param('sdid', ParseUUIDPipe) sdid: string, @Body() dto: SetWebPasswordDto, @CurrentUser() user: AuthUser, @CurrentWorkspace() ws: WorkspaceContext) {
+    const state = await this.studio.setWebPassword(sdid, dto.password);
+    await this.audit.log(projectEvent(ws.projectId!, user.id, 'studio.website.password', { protected: state.passwordProtected }));
+    return state;
+  }
+
   @Post('studio-designs/:sdid/export')
   @WorkspaceAccess('EDITOR', { download: true })
   @HttpCode(HttpStatus.ACCEPTED)
@@ -359,10 +372,37 @@ export class PublicDesignSiteController {
 
   @Get('design-sites/:slug')
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
-  async page(@Param('slug') slug: string, @Res() res: Response) {
-    const html = await this.studio.publicWebHtml(slug);
-    res.setHeader('Cache-Control', 'no-cache');
+  async page(@Param('slug') slug: string, @Req() req: Request, @Res() res: Response) {
+    const cookie = req.headers.cookie ?? '';
+    const match = new RegExp(`(?:^|;\\s*)marka_site_${slug.replace(/-/g, '\\-')}=([a-f0-9]{64})`).exec(cookie);
+    const html = await this.studio.publicWebHtml(slug, match?.[1]);
+    const locked = html.includes('data-marka-locked="1"');
+    res.setHeader('Cache-Control', locked ? 'no-store' : 'no-cache');
+    if (locked) res.setHeader('X-Marka-Site-Locked', '1');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.type('text/html; charset=utf-8').send(html);
+  }
+
+  /**
+   * Ouverture d'un site protégé : mot juste = cookie d'accès HttpOnly
+   * (7 jours, lié à cette adresse) puis redirection vers la page ;
+   * mot faux = page verrouillée avec erreur, essais bornés.
+   */
+  @Post('design-sites/:slug/unlock')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async unlock(@Param('slug') slug: string, @Body() body: { password?: unknown }, @Res() res: Response) {
+    const password = typeof body?.password === 'string' ? body.password.slice(0, 72) : '';
+    const token = await this.studio.unlockWeb(slug, password);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!token) {
+      res.status(HttpStatus.UNAUTHORIZED).type('text/html; charset=utf-8').send(await this.studio.lockedWebHtml(slug));
+      return;
+    }
+    res.setHeader(
+      'Set-Cookie',
+      `marka_site_${slug}=${token}; Path=/; Max-Age=${7 * 24 * 3600}; HttpOnly; SameSite=Lax`,
+    );
+    res.status(HttpStatus.SEE_OTHER).setHeader('Location', '.').send();
   }
 }

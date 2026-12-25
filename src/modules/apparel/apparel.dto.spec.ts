@@ -6,6 +6,7 @@ import {
   ApproveProofDto,
   CreateApparelDesignDto,
   DesignElementDto,
+  JerseySheetDto,
   PrintShopDto,
   RosterImportDto,
   SaveRosterDto,
@@ -367,5 +368,38 @@ describe('énumérations textile', () => {
     expect(
       await validate(shop({ garmentSizes: { M: 'x'.repeat(9000) } })),
     ).not.toHaveLength(0);
+  });
+});
+
+describe('planche maillots — bornes', () => {
+  const sheet = {
+    players: [{ name: 'KEITA', number: '10' }],
+    styleId: 'contour-double-bloc',
+    fillColor: '#ffffff',
+    outlineColor: '#0b3d91',
+    numberHeightCm: 25,
+    sheet: 'A4',
+    mirror: true,
+    nameArc: true,
+  };
+
+  it('accepte une planche valide et normalise couleurs et feuille', async () => {
+    const dto = plainToInstance(JerseySheetDto, { ...sheet, fillColor: 'FFFFFF', sheet: 'a3' });
+    expect(dto.fillColor).toBe('#ffffff');
+    expect(dto.sheet).toBe('A3');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('refuse style inconnu, numéro non numérique, hauteur hors bornes, équipe trop grande', async () => {
+    for (const bad of [
+      { ...sheet, styleId: 'club-connu' },
+      { ...sheet, players: [{ name: 'A', number: '10A' }] },
+      { ...sheet, numberHeightCm: 60 },
+      { ...sheet, players: Array.from({ length: 61 }, (_, i) => ({ name: '', number: String(i) })) },
+      { ...sheet, players: [] },
+      { ...sheet, mirror: 'oui' },
+    ]) {
+      expect(await validate(plainToInstance(JerseySheetDto, bad))).not.toHaveLength(0);
+    }
   });
 });

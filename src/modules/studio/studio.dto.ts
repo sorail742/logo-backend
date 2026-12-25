@@ -12,6 +12,7 @@ import {
   IsNumber,
   IsObject,
   IsOptional,
+  ValidateIf,
   IsString,
   Matches,
   Max,
@@ -164,6 +165,18 @@ export class ListStudioDesignsDto {
 export class FavoriteStudioDesignDto {
   @IsBoolean()
   isFavorite!: boolean;
+}
+
+/**
+ * Mot de passe du site web publié depuis le Studio : 4 à 72 caractères,
+ * ou null pour retirer la protection. Jamais journalisé ni renvoyé.
+ */
+export class SetWebPasswordDto {
+  @ValidateIf((dto: SetWebPasswordDto) => dto.password !== null)
+  @IsString()
+  @MinLength(4)
+  @MaxLength(72)
+  password!: string | null;
 }
 
 export class ExportStudioDesignDto {

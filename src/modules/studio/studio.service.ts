@@ -15,8 +15,8 @@ import {
   MAX_PAGES,
   type DesignDoc,
 } from '../../render/design-doc';
-import { randomBytes } from 'node:crypto';
-import { buildDesignSiteHtml } from '../../render/design-site';
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { buildDesignSiteHtml, buildDesignSiteLockHtml } from '../../render/design-site';
 import { sanitizeSvg } from '../../render/svg';
 import { JobsService } from '../jobs/jobs.service';
 import type {
@@ -54,6 +54,7 @@ interface WebRow extends StudioDesign {
   webPublishedAt: Date | null;
   webDoc: unknown;
   webViews: number;
+  webPasswordHash: string | null;
 }
 interface WebDesignDelegate {
   findUnique(args: unknown): Promise<WebRow | null>;
@@ -278,6 +279,7 @@ export class StudioService {
       slug: design.webSlug ?? null,
       publishedAt: design.webPublishedAt?.toISOString() ?? null,
       views: design.webViews ?? 0,
+      passwordProtected: Boolean(design.webPasswordHash),
       dirty: Boolean(
         design.webPublishedAt && design.updatedAt.getTime() > design.webPublishedAt.getTime(),
       ),
@@ -342,19 +344,84 @@ export class StudioService {
     return this.webState(updated);
   }
 
-  /** Page publique du site de la création ; 404 si dépubliée ou supprimée. */
-  async publicWebHtml(slug: string): Promise<string> {
+  /** Empreinte scrypt salée ; le mot en clair ne touche jamais la base. */
+  private hashWebPassword(password: string): string {
+    const salt = randomBytes(16);
+    const hash = scryptSync(password, salt, 32);
+    return `scrypt$${salt.toString('base64url')}$${hash.toString('base64url')}`;
+  }
+
+  private verifyWebPassword(password: string, stored: string): boolean {
+    const [kind, salt64, hash64] = stored.split('$');
+    if (kind !== 'scrypt' || !salt64 || !hash64) return false;
+    const expected = Buffer.from(hash64, 'base64url');
+    if (expected.length !== 32) return false;
+    const actual = scryptSync(password.slice(0, 72), Buffer.from(salt64, 'base64url'), 32);
+    return timingSafeEqual(actual, expected);
+  }
+
+  /**
+   * Jeton d'accès du visiteur : lié à l'adresse et à l'empreinte courante,
+   * donc changer ou retirer le mot de passe invalide les anciens accès.
+   */
+  private webAccessToken(slug: string, stored: string): string {
+    return createHmac('sha256', stored).update(`marka-site:${slug}`).digest('hex');
+  }
+
+  /** Pose ou retire (null) le mot de passe du site publié. */
+  async setWebPassword(designId: string, password: string | null) {
+    await this.findActive(designId);
+    if (password !== null && (password.length < 4 || password.length > 72))
+      throw new BadRequestException('Mot de passe de 4 à 72 caractères');
+    const updated = await this.webDesigns().update({
+      where: { id: designId },
+      data: { webPasswordHash: password === null ? null : this.hashWebPassword(password) },
+    });
+    return this.webState(updated);
+  }
+
+  private async publishedWebDesign(slug: string): Promise<WebRow> {
     if (!/^[a-z0-9](?:[a-z0-9-]{1,60}[a-z0-9])$/.test(slug))
       throw new NotFoundException('Site introuvable');
     const design = await this.webDesigns().findUnique({ where: { webSlug: slug } });
     if (!design || design.deletedAt || !design.webPublishedAt || !design.webDoc)
       throw new NotFoundException('Site introuvable');
+    return design;
+  }
+
+  /**
+   * Ouvre un site protégé : renvoie le jeton d'accès si le mot est juste,
+   * null sinon (même réponse pour un site sans mot de passe : rien à ouvrir).
+   */
+  async unlockWeb(slug: string, password: string): Promise<string | null> {
+    const design = await this.publishedWebDesign(slug);
+    if (!design.webPasswordHash) return null;
+    if (!this.verifyWebPassword(password ?? '', design.webPasswordHash)) return null;
+    return this.webAccessToken(slug, design.webPasswordHash);
+  }
+
+  /** Page publique du site de la création ; 404 si dépubliée ou supprimée. */
+  async publicWebHtml(slug: string, accessToken?: string): Promise<string> {
+    const design = await this.publishedWebDesign(slug);
+    if (design.webPasswordHash) {
+      const expected = this.webAccessToken(slug, design.webPasswordHash);
+      const given = Buffer.from(accessToken ?? '');
+      const wanted = Buffer.from(expected);
+      if (given.length !== wanted.length || !timingSafeEqual(given, wanted))
+        return buildDesignSiteLockHtml(design.name);
+    }
     const doc = this.parseDoc(design.webDoc);
     await this.webDesigns().update({
       where: { id: design.id },
       data: { webViews: { increment: 1 } },
     });
     return buildDesignSiteHtml(design.name, doc);
+  }
+
+  /** Page verrouillée avec erreur, après un mot de passe incorrect. */
+  async lockedWebHtml(slug: string): Promise<string> {
+    const design = await this.publishedWebDesign(slug);
+    return buildDesignSiteLockHtml(design.name, true);
   }
 
   /** Suppression douce : la création part à la corbeille, restaurable. */
