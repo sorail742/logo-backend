@@ -35,11 +35,14 @@ interface Ctx {
 /** Entrée d'une tâche DESIGN_EXPORT (pages déjà résolues, masquées exclues). */
 export interface StudioExportInput {
   designId: string;
-  format: 'pdf' | 'svg' | 'jpg';
+  format: 'pdf' | 'svg' | 'jpg' | 'gif';
   pages: number[];
   cropMarks: boolean;
   includeNotes?: boolean;
   quality?: number;
+  /** GIF animé : durée par page (s) et côté le plus long (px), bornés au DTO. */
+  gifSeconds?: number;
+  gifSide?: number;
 }
 
 /** Instantanés conservés par création ; les plus anciens sont purgés. */
@@ -441,7 +444,7 @@ export class StudioService {
     return toStudioSummary(copy);
   }
 
-  /** PDF, SVG ou JPG, produit par le worker (0 crédit). Pages masquées exclues. */
+  /** PDF, SVG, JPG ou GIF animé, produit par le worker (0 crédit). Pages masquées exclues. */
   async requestExport(
     ctx: Ctx,
     designId: string,
@@ -463,6 +466,8 @@ export class StudioService {
       cropMarks: dto.cropMarks ?? false,
       includeNotes: dto.includeNotes ?? false,
       quality: dto.quality ?? 92,
+      gifSeconds: dto.gifSeconds ?? 2,
+      gifSide: dto.gifSide ?? 720,
     };
     return this.jobs.enqueue({
       workspaceId: ctx.workspaceId,

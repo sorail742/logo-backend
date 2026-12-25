@@ -17,7 +17,8 @@ import {
   type DesignDoc,
 } from '../../render/design-doc';
 import { designToPdf } from '../../render/design-pdf';
-import { svgToJpeg } from '../../render/raster';
+import { svgToJpeg, svgToPixels } from '../../render/raster';
+import { encodeGif, planGif, type RgbaFrame } from '../../render/gif';
 import { createZip, type ZipEntry } from '../../render/zip';
 import { EXPORT_RETENTION_DAYS } from '../logos/logo-export.service';
 import type { StudioExportInput } from './studio.service';
@@ -53,7 +54,7 @@ export interface StudioExportFile {
 
 /**
  * Produit le fichier d'export d'une création : PDF (notes en pages de fin),
- * SVG ou JPG par page (ZIP dès qu'il y a plusieurs pages ou des notes à
+ * GIF animé de la page composée, SVG ou JPG par page (ZIP dès qu'il y a plusieurs pages ou des notes à
  * joindre en notes.txt). Les pages masquées sont exclues même si l'entrée de
  * la tâche les contient (ancienne tâche, sélection explicite) ; aucune page
  * visible = erreur claire. Exporté pour les tests.
@@ -69,6 +70,39 @@ export async function buildStudioExport(
     throw new Error('Aucune page visible à exporter : toutes les pages sont masquées');
   }
   const slug = slugify(name) || 'creation';
+  if (input.format === 'gif') {
+    // GIF animé de la page composée : animations d'éléments jouées image par
+    // image (10 par seconde, total borné), vrai GIF89a en boucle. Les notes
+    // ne voyagent pas dans un GIF : refus clair plutôt que perte silencieuse.
+    if (input.includeNotes) {
+      throw new Error(
+        'Les notes du présentateur ne voyagent pas dans un GIF : exportez en PDF ou JPG pour les joindre',
+      );
+    }
+    const seconds = Math.min(4, Math.max(0.5, input.gifSeconds ?? 2));
+    const side = Math.min(720, Math.max(240, Math.round(input.gifSide ?? 720)));
+    const plan = planGif(pages.length, seconds);
+    const frames: RgbaFrame[] = [];
+    for (const index of pages) {
+      for (let step = 0; step < plan.framesPerPage; step++) {
+        const svg = renderDesignPage(doc, index, {
+          projectName,
+          frameTimeMs: (step / plan.framesPerPage) * seconds * 1000,
+        });
+        frames.push(svgToPixels(svg, { size: side }));
+      }
+    }
+    return {
+      data: Buffer.from(encodeGif(frames, plan.delayCs)),
+      fileName: `${slug}.gif`,
+      mimeType: 'image/gif',
+      pages: pages.length,
+      notesPages: 0,
+      audioTracks: 0,
+      videoClips: 0,
+      gifImages: exportableGifs(doc, pages).length,
+    };
+  }
   const notes = input.includeNotes ? designNotesText(doc, pages) : '';
   const notesPages = notes ? pages.filter((i) => doc.pages[i].notes?.trim()).length : 0;
 
@@ -189,7 +223,7 @@ export async function buildStudioExport(
   };
 }
 
-/** Exports du Studio produits par le worker : PDF d'impression, SVG ou JPG. */
+/** Exports du Studio produits par le worker : PDF d'impression, GIF animé, SVG ou JPG. */
 @Injectable()
 export class StudioExportService {
   constructor(

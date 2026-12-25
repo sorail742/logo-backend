@@ -184,6 +184,20 @@ describe('export Studio — sélection, notes, qualité', () => {
     expect(await validate(dto)).toHaveLength(0);
   });
 
+  it('GIF normalisé, durée et taille bornées', async () => {
+    const dto = plainToInstance(ExportStudioDesignDto, {
+      format: ' GIF ',
+      gifSeconds: 2.5,
+      gifSide: 720,
+    });
+    expect(dto.format).toBe('gif');
+    expect(await validate(dto)).toHaveLength(0);
+    for (const patch of [{ gifSeconds: 0.2 }, { gifSeconds: 5 }, { gifSide: 100 }, { gifSide: 721 }, { gifSide: 480.5 }]) {
+      const bad = plainToInstance(ExportStudioDesignDto, { format: 'gif', ...patch });
+      expect(await validate(bad)).not.toHaveLength(0);
+    }
+  });
+
   it('qualité hors 40..100, page négative ou au-delà de 30 pages refusées', async () => {
     for (const patch of [{ quality: 39 }, { quality: 101 }, { quality: 70.5 }, { pages: [-1] }, { pages: [30] }, { pages: [1.5] }]) {
       const dto = plainToInstance(ExportStudioDesignDto, { format: 'pdf', ...patch });

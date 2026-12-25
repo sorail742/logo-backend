@@ -17,6 +17,7 @@ import { listMarkerGlyph } from './design-doc';
 import { closestWeight, CUSTOM_FONT_ASCENT, CUSTOM_FONT_DESCENT, getFont, isCustomFontId, parseCustomFont, shapeText, type TextStyle } from './fonts';
 import { adjustFilter, effectsFilter, isNeutral, photoPlacement, vignetteGradient } from './photo';
 import { escapeXml } from './svg';
+import { animationFrame } from './gif';
 
 // Rendu serveur d'une page du Studio (même géométrie que le front, src/lib/studio/render.ts) :
 // le texte est converti en tracés à partir des lignes calculées par l'éditeur, le fichier
@@ -745,7 +746,10 @@ export function svgId(id: string) {
   return `s${id.replace(/[^\w-]/g, '')}`;
 }
 
-export function renderElement(el: DesignElement, ctx: DynamicTextContext = {}) {
+export function renderElement(
+  el: DesignElement,
+  ctx: DynamicTextContext & { frameTimeMs?: number } = {},
+) {
   if (el.hidden) return '';
   const pid = svgId(el.id);
   const defs: string[] = [];
@@ -787,7 +791,19 @@ export function renderElement(el: DesignElement, ctx: DynamicTextContext = {}) {
   }
   const defsMarkup = defs.length ? `<defs>${defs.join('')}</defs>` : '';
   const attrs = outer.map((attr) => ` ${attr}`).join('');
-  const group = `<g${attrs}>${defsMarkup}<g transform="${elementTransform(el)}">${body}</g></g>`;
+  let group = `<g${attrs}>${defsMarkup}<g transform="${elementTransform(el)}">${body}</g></g>`;
+  // Export GIF : animation figée à l'instant demandé, autour du centre de
+  // l'élément comme les keyframes CSS du canevas.
+  if (ctx.frameTimeMs !== undefined && el.animation) {
+    const frame = animationFrame(el.animation, ctx.frameTimeMs, el.width, el.height);
+    const cx = n(el.x + el.width / 2);
+    const cy = n(el.y + el.height / 2);
+    const transform = frame.transform
+      ? ` transform="translate(${cx} ${cy}) ${frame.transform} translate(${-cx} ${-cy})"`
+      : '';
+    const opacity = frame.opacity < 1 ? ` opacity="${n(frame.opacity)}"` : '';
+    if (transform || opacity) group = `<g${transform}${opacity}>${group}</g>`;
+  }
   // Lien validé http(s)/wa.me à l'entrée (design-doc) : cliquable dans le SVG.
   return el.link
     ? `<a href="${escapeXml(el.link)}" xlink:href="${escapeXml(el.link)}">${group}</a>`
@@ -845,11 +861,11 @@ export function pageNeedsRaster(page: DesignPage) {
 export function renderDesignPage(
   doc: DesignDoc,
   pageIndex: number,
-  options: { bleed?: number; projectName?: string; date?: Date } = {},
+  options: { bleed?: number; projectName?: string; date?: Date; frameTimeMs?: number } = {},
 ) {
   const page = doc.pages[pageIndex] ?? doc.pages[0];
   const bleed = options.bleed ?? 0;
   const width = doc.width + bleed * 2;
   const height = doc.height + bleed * 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${n(-bleed)} ${n(-bleed)} ${n(width)} ${n(height)}" width="${n(width)}" height="${n(height)}">${renderBackground(page, doc, bleed)}${page.elements.map((el) => renderElement(el, { page: pageIndex + 1, pages: doc.pages.length, projectName: options.projectName, date: options.date, fonts: doc.fonts })).join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${n(-bleed)} ${n(-bleed)} ${n(width)} ${n(height)}" width="${n(width)}" height="${n(height)}">${renderBackground(page, doc, bleed)}${page.elements.map((el) => renderElement(el, { page: pageIndex + 1, pages: doc.pages.length, projectName: options.projectName, date: options.date, fonts: doc.fonts, frameTimeMs: options.frameTimeMs })).join('')}</svg>`;
 }

@@ -261,4 +261,87 @@ describe('Export Studio — sélection, pages masquées, notes', () => {
     const pdf = await buildStudioExport(withGif, 'Affiche', input({ format: 'pdf', pages: [0] }));
     expect(pdf.gifImages).toBe(0);
   });
+
+  it('GIF animé de la page composée : animations jouées, boucle, notes refusées', async () => {
+    const animated = designDocSchema.parse({
+      version: 1,
+      width: 800,
+      height: 800,
+      pages: [
+        {
+          id: 'p1',
+          background: { type: 'solid', color: '#fdf6ec' },
+          elements: [
+            {
+              id: 'cta',
+              type: 'shape',
+              shape: 'rect',
+              x: 100,
+              y: 300,
+              width: 400,
+              height: 120,
+              rotation: 0,
+              opacity: 1,
+              fill: { type: 'solid', color: '#0f6b5c' },
+              animation: { kind: 'pulse', durationMs: 900 },
+            },
+            {
+              id: 'titre',
+              type: 'shape',
+              shape: 'ellipse',
+              x: 250,
+              y: 80,
+              width: 300,
+              height: 150,
+              rotation: 0,
+              opacity: 1,
+              fill: { type: 'solid', color: '#e67e00' },
+              animation: { kind: 'fade', durationMs: 900 },
+            },
+          ],
+        },
+        {
+          id: 'p2',
+          background: { type: 'solid', color: '#ffffff' },
+          elements: [],
+        },
+      ],
+    });
+    const file = await buildStudioExport(
+      animated,
+      'Promo',
+      input({ format: 'gif', pages: [0, 1], gifSeconds: 1, gifSide: 480 }),
+    );
+    expect(file.fileName).toBe('promo.gif');
+    expect(file.mimeType).toBe('image/gif');
+    expect(file.pages).toBe(2);
+    expect(file.data.subarray(0, 6).toString()).toBe('GIF89a');
+    expect(file.data.readUInt16LE(6)).toBe(480);
+    expect(file.data.toString('latin1')).toContain('NETSCAPE2.0');
+    // 2 pages × 10 images (1 s par page à 10 images par seconde), comptées
+    // en parcourant les blocs GIF.
+    let frames = 0;
+    let at = 13 + 256 * 3;
+    const skipBlocks = () => {
+      while (file.data[at] !== 0) at += file.data[at] + 1;
+      at++;
+    };
+    while (at < file.data.length && file.data[at] !== 0x3b) {
+      if (file.data[at] === 0x21) {
+        const label = file.data[at + 1];
+        at += 2;
+        if (label === 0xf9) {
+          frames++;
+          at += file.data[at] + 2;
+        } else skipBlocks();
+      } else {
+        at += 11;
+        skipBlocks();
+      }
+    }
+    expect(frames).toBe(20);
+    await expect(
+      buildStudioExport(animated, 'Promo', input({ format: 'gif', pages: [0], includeNotes: true })),
+    ).rejects.toThrow('notes');
+  });
 });
