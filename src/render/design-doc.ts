@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { HEX_COLOR } from './color';
-import { isLibraryFont } from './fonts';
+import { isCustomFontId, isLibraryFont, parseCustomFont } from './fonts';
 import { ADJUST_RANGES } from './photo';
 
 // Document du Studio de création (même contrat que le front, src/lib/studio/types.ts) : pages,
@@ -20,6 +20,10 @@ export const MAX_AUDIO_BYTES = 3_000_000;
 export const MAX_VIDEO_CLIPS = 4;
 /** Taille d'un clip vidéo intégré (data URL), bornée des deux côtés. */
 export const MAX_VIDEO_BYTES = 6_000_000;
+/** Polices personnalisées importées du document, incluses sans mur payant. */
+export const MAX_CUSTOM_FONTS = 4;
+/** Taille d'une police importée intégrée (data URL), bornée des deux côtés. */
+export const MAX_CUSTOM_FONT_BYTES = 1_500_000;
 /** Taille maximale d'un document sérialisé. */
 export const MAX_DOC_BYTES = 14_000_000;
 
@@ -77,8 +81,8 @@ export const BLEND_MODES = [
   'luminosity',
 ] as const;
 
-/** Animation d'entrée de l'élément (présentation/aperçu ; métadonnée à l'export). */
-export const ANIMATION_KINDS = ['fade', 'rise', 'zoom', 'spin', 'pulse', 'float'] as const;
+/** Animation de l'élément : entrée ou boucle d'autocollant animé (métadonnée à l'export fixe). */
+export const ANIMATION_KINDS = ['fade', 'rise', 'zoom', 'spin', 'pulse', 'float', 'wiggle', 'bounce'] as const;
 const animationSchema = z.object({
   kind: z.enum(ANIMATION_KINDS),
   durationMs: num(50, 10_000).optional(),
@@ -145,7 +149,7 @@ const textSchema = z.object({
   ...base,
   type: z.literal('text'),
   text: z.string().max(5000),
-  fontId: z.string().refine(isLibraryFont, 'Police absente de la bibliothèque'),
+  fontId: z.string().refine((id) => isLibraryFont(id) || isCustomFontId(id), 'Police absente de la bibliothèque'),
   fontWeight: num(100, 1000),
   fontSize: num(1, 5000),
   letterSpacing: num(-0.5, 2),
@@ -159,10 +163,10 @@ const textSchema = z.object({
     .object({ color, padding: num(0, 1000), radius: num(0, 1000) })
     .nullable()
     .optional(),
-  // Effet de texte écho / néon / levé, inclus comme chez Canva, borné.
+  // Effet de texte écho / néon / levé / splice / glitch / 3D, inclus comme chez Canva, borné.
   effect: z
     .object({
-      kind: z.enum(['echo', 'neon', 'lift']),
+      kind: z.enum(['echo', 'neon', 'lift', 'splice', 'glitch', 'depth']),
       color,
       offset: num(0, 1000),
       blur: num(0, 1000),
@@ -191,6 +195,12 @@ const shapeSchema = z.object({
     'arrow',
     'blob',
     'arch',
+    'cube',
+    'sphere',
+    'cylinder',
+    'cone',
+    'pyramid',
+    'torus',
   ]),
   fill: paintSchema,
   stroke: strokeSchema.nullable().optional(),
@@ -218,7 +228,58 @@ const iconSchema = z.object({
   strokeWidth: num(0.1, 12),
 });
 
-const IMAGE_DATA_URL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
+const IMAGE_DATA_URL = /^data:image\/(png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/;
+
+/**
+ * Nombre d'images d'un GIF (parcours borné des blocs) : 0 si ce n'est pas un
+ * vrai GIF, 1 si fixe, 2 et plus si animé. Même règle que le front
+ * (lib/studio/images.ts) : un GIF importé animé le reste, inclus sans mur
+ * payant, et un faux GIF (autre format renommé) est refusé au document.
+ */
+export function gifFrameCount(bytes: Buffer): number {
+  if (bytes.length < 14) return 0;
+  const signature = bytes.subarray(0, 6).toString('latin1');
+  if (signature !== 'GIF87a' && signature !== 'GIF89a') return 0;
+  let offset = 13;
+  const packed = bytes[10];
+  if (packed & 0x80) offset += 3 * 2 ** ((packed & 0x07) + 1);
+  let frames = 0;
+  const skipSubBlocks = (): boolean => {
+    for (;;) {
+      if (offset >= bytes.length) return false;
+      const size = bytes[offset++];
+      if (size === 0) return true;
+      offset += size;
+      if (offset > bytes.length) return false;
+    }
+  };
+  while (offset < bytes.length) {
+    const marker = bytes[offset++];
+    if (marker === 0x3b) break;
+    if (marker === 0x21) {
+      offset++; // étiquette d'extension
+      if (!skipSubBlocks()) return 0;
+    } else if (marker === 0x2c) {
+      if (offset + 9 > bytes.length) return 0;
+      const localPacked = bytes[offset + 8];
+      offset += 9;
+      if (localPacked & 0x80) offset += 3 * 2 ** ((localPacked & 0x07) + 1);
+      offset++; // taille minimale des codes LZW
+      if (!skipSubBlocks()) return 0;
+      frames++;
+      if (frames > 10_000) return frames;
+    } else {
+      return 0;
+    }
+  }
+  return frames;
+}
+
+/** Vrai si la data URL est un GIF réellement animé (2 images ou plus). */
+export function isAnimatedGifDataUrl(src: string): boolean {
+  if (!src.startsWith('data:image/gif;base64,')) return false;
+  return gifFrameCount(Buffer.from(src.split(',')[1] ?? '', 'base64')) >= 2;
+}
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
 
 const curve = z.array(z.object({ x: num(0, 1), y: num(0, 1) })).max(16);
@@ -250,7 +311,13 @@ const imageSchema = z.object({
   src: z
     .string()
     .max(MAX_IMAGE_BYTES * 1.4)
-    .regex(IMAGE_DATA_URL, 'Image attendue en PNG ou JPEG intégré'),
+    .regex(IMAGE_DATA_URL, 'Image attendue en PNG, JPEG ou GIF intégré')
+    .refine(
+      (src) =>
+        !src.startsWith('data:image/gif') ||
+        gifFrameCount(Buffer.from(src.split(',')[1] ?? '', 'base64')) >= 1,
+      'Fichier GIF illisible ou format incohérent',
+    ),
   naturalWidth: size,
   naturalHeight: size,
   fit: z.enum(['cover', 'contain']),
@@ -286,6 +353,14 @@ const imageSchema = z.object({
     .optional(),
   /** Texte alternatif (accessibilité) : rendu en aria-label dans le SVG exporté. */
   alt: z.string().max(300).optional(),
+  /** Maquette façon Canva : cadre dessiné autour de l'image, inclus sans mur payant. */
+  mockup: z
+    .object({
+      kind: z.enum(['phone', 'laptop', 'tshirt', 'mug', 'poster', 'card']),
+      color,
+    })
+    .nullable()
+    .optional(),
 });
 
 const VIDEO_DATA_URL = /^data:video\/(mp4|webm)(?:;codecs=[\w.,-]+)?;base64,[A-Za-z0-9+/=]+$/;
@@ -306,7 +381,7 @@ const videoSchema = z.object({
     poster: z
       .string()
       .max(800_000)
-      .regex(IMAGE_DATA_URL, 'Affiche attendue en PNG ou JPEG intégré')
+      .regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, 'Affiche attendue en PNG ou JPEG intégré')
       .optional(),
     naturalWidth: size,
     naturalHeight: size,
@@ -339,6 +414,14 @@ export const elementSchema = z.discriminatedUnion('type', [
 export const pageSchema = z.object({
   id: z.string().regex(/^[\w-]{1,40}$/),
   name: z.string().max(120).optional(),
+  /** Provenance d'une page importée d'un PDF éditable (métadonnée, jamais rendue). */
+  source: z
+    .object({
+      kind: z.literal('pdf'),
+      name: z.string().trim().min(1).max(160),
+      page: z.number().int().min(1).max(10_000),
+    })
+    .optional(),
   /** Page masquée : exclue de tout export serveur, même sélectionnée explicitement. */
   hidden: z.boolean().optional(),
   /** Page verrouillée dans l'éditeur (métadonnée, sans effet sur le rendu). */
@@ -420,6 +503,24 @@ export function exportableVideos(
   );
 }
 
+/** GIF animés joints à un export fixe : ceux des pages exportées, visibles seulement. */
+export function exportableGifs(
+  doc: DesignDoc,
+  pages: number[],
+): { el: ImageElement; pageIndex: number }[] {
+  const wanted = new Set(pages);
+  return doc.pages.flatMap((page, pageIndex) =>
+    wanted.has(pageIndex)
+      ? page.elements
+          .filter(
+            (el): el is ImageElement =>
+              el.type === 'image' && !el.hidden && isAnimatedGifDataUrl(el.src),
+          )
+          .map((el) => ({ el, pageIndex }))
+      : [],
+  );
+}
+
 /**
  * Durée d'une page dans la timeline : celle réglée, sinon le plus long clip
  * rogné de la page, sinon 5 s. Même règle que le front (lib/studio/video.ts).
@@ -437,6 +538,18 @@ export function pageDuration(page: DesignPage): number {
   return 5;
 }
 
+/** Police importée façon Canva, incluse : TTF, OTF ou WOFF vérifié par signature et analyse réelle. */
+export const customFontSchema = z.object({
+  id: z.string().regex(/^[\w-]{1,40}$/),
+  name: z.string().trim().min(1).max(80),
+  format: z.enum(['ttf', 'otf', 'woff']),
+  src: z
+    .string()
+    .max(MAX_CUSTOM_FONT_BYTES * 1.4)
+    .regex(/^data:font\/(ttf|otf|woff);base64,[A-Za-z0-9+/=]+$/, 'Police attendue en TTF, OTF ou WOFF intégré'),
+}).refine((font) => parseCustomFont(font.src)?.format === font.format, 'Fichier de police illisible ou format incohérent');
+export type CustomFont = z.infer<typeof customFontSchema>;
+
 export const designDocSchema = z.object({
   version: z.literal(1),
   width: num(16, 20_000),
@@ -448,6 +561,8 @@ export const designDocSchema = z.object({
   pages: z.array(pageSchema).min(1).max(MAX_PAGES),
   /** Pistes audio (voix off, musique, sons), 6 au plus. */
   audio: z.array(audioTrackSchema).max(MAX_AUDIO_TRACKS).optional(),
+  /** Polices personnalisées importées, 4 au plus. */
+  fonts: z.array(customFontSchema).max(MAX_CUSTOM_FONTS).optional(),
 }).superRefine((doc, ctx) => {
   const pageIds = new Set(doc.pages.map((page) => page.id));
   const seen = new Set<string>();
@@ -478,6 +593,20 @@ export const designDocSchema = z.object({
     seen.add(track.id);
     if (track.pageId && !pageIds.has(track.pageId)) {
       ctx.addIssue({ code: 'custom', path: ['audio'], message: 'Piste audio sur une page absente' });
+    }
+  }
+  const fontIds = new Set<string>();
+  for (const font of doc.fonts ?? []) {
+    if (fontIds.has(font.id)) {
+      ctx.addIssue({ code: 'custom', path: ['fonts'], message: 'Police importée en double' });
+    }
+    fontIds.add(font.id);
+  }
+  for (const page of doc.pages) {
+    for (const el of page.elements) {
+      if (el.type === 'text' && isCustomFontId(el.fontId) && !fontIds.has(el.fontId.slice(7))) {
+        ctx.addIssue({ code: 'custom', path: ['fonts'], message: 'Texte sur une police importée absente du document' });
+      }
     }
   }
 });

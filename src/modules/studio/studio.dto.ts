@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IMAGE_ASPECTS, IMAGE_FORMATS, IMAGE_STYLES } from '../../shared/ai-schemas';
 import {
   ArrayMaxSize,
@@ -8,6 +8,8 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsISO8601,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
@@ -16,6 +18,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 /** Aperçu PNG ou JPEG produit par l'éditeur (400 px de côté environ). */
@@ -80,6 +83,62 @@ export class UpdateStudioDesignDto {
   @MaxLength(600_000)
   @Matches(THUMBNAIL)
   thumbnail?: string;
+
+  /**
+   * Session de présence de l'éditeur : ignorée par la sauvegarde, elle sert
+   * à ne pas s'annoncer sa propre sauvegarde aux autres sessions.
+   */
+  @ApiPropertyOptional({ description: 'Session de présence (annonce de sauvegarde)' })
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9-]{8,64}$/)
+  sessionId?: string;
+
+  /**
+   * Version sur laquelle reposent les modifications envoyées (co-édition) :
+   * si un autre membre a enregistré entre-temps, la sauvegarde est refusée
+   * en 409 au lieu d'écraser son travail, l'éditeur fusionne alors les
+   * deux versions et réenregistre sur la nouvelle base.
+   */
+  @ApiPropertyOptional({ description: 'Version de base des modifications (co-édition)' })
+  @IsOptional()
+  @MaxLength(40)
+  @IsISO8601()
+  baseUpdatedAt?: string;
+}
+
+/** Curseur de présence, en coordonnées du document (bornées des deux côtés). */
+export class StudioPresenceCursorDto {
+  @IsNumber()
+  @Min(-2_000)
+  @Max(20_000)
+  x!: number;
+
+  @IsNumber()
+  @Min(-2_000)
+  @Max(20_000)
+  y!: number;
+}
+
+/** Battement de présence temps réel : page, curseur et sélection courants. */
+export class StudioPresenceDto {
+  @Matches(/^[A-Za-z0-9-]{8,64}$/)
+  sessionId!: string;
+
+  @IsInt()
+  @Min(0)
+  @Max(999)
+  pageIndex!: number;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StudioPresenceCursorDto)
+  cursor?: StudioPresenceCursorDto | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(500)
+  selectionCount?: number;
 }
 
 /** Booléen de requête collé (« TRUE », « false ») ; autre texte refusé par IsBoolean. */

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
@@ -14,6 +15,8 @@ import {
   MAX_PAGES,
   type DesignDoc,
 } from '../../render/design-doc';
+import { randomBytes } from 'node:crypto';
+import { buildDesignSiteHtml } from '../../render/design-site';
 import { sanitizeSvg } from '../../render/svg';
 import { JobsService } from '../jobs/jobs.service';
 import type {
@@ -41,6 +44,18 @@ export interface StudioExportInput {
 
 /** Instantanés conservés par création ; les plus anciens sont purgés. */
 export const MAX_STUDIO_VERSIONS = 20;
+
+/** Ligne StudioDesign avec les champs site web (client régénéré au postinstall). */
+interface WebRow extends StudioDesign {
+  webSlug: string | null;
+  webPublishedAt: Date | null;
+  webDoc: unknown;
+  webViews: number;
+}
+interface WebDesignDelegate {
+  findUnique(args: unknown): Promise<WebRow | null>;
+  update(args: unknown): Promise<WebRow>;
+}
 
 const SUMMARY_ORDER = [{ updatedAt: 'desc' as const }, { id: 'desc' as const }];
 
@@ -175,25 +190,50 @@ export class StudioService {
     }
   }
 
-  /** Sauvegarde (automatique côté éditeur) : nom, document, aperçu. */
+  /**
+   * Sauvegarde (automatique côté éditeur) : nom, document, aperçu.
+   * Co-édition : quand l'éditeur déclare sa version de base, une sauvegarde
+   * reposant sur une version dépassée est refusée en 409 sans rien écraser ;
+   * l'écriture elle-même est conditionnée à cette version, donc deux
+   * sauvegardes simultanées ne peuvent pas passer toutes les deux.
+   */
   async update(designId: string, dto: UpdateStudioDesignDto) {
     const current = await this.findActive(designId);
     const doc = dto.doc ? this.parseDoc(dto.doc) : undefined;
+    const baseMs = dto.baseUpdatedAt ? Date.parse(dto.baseUpdatedAt) : null;
+    if (doc && baseMs !== null && current.updatedAt.getTime() !== baseMs) {
+      throw new ConflictException(
+        'Un autre membre vient d’enregistrer cette création : fusion des deux versions requise',
+      );
+    }
     // Le document change : l'ancien part dans l'historique avant d'être écrasé.
     if (doc && stableStringify(doc) !== stableStringify(current.doc)) {
       await this.snapshot(current);
     }
+    const data = {
+      ...(dto.name && { name: dto.name.trim() }),
+      ...(doc && {
+        doc: doc as unknown as Prisma.InputJsonValue,
+        width: Math.round(doc.width),
+        height: Math.round(doc.height),
+      }),
+      ...(dto.thumbnail && { thumbnail: dto.thumbnail }),
+    };
+    if (doc && baseMs !== null) {
+      const written = await this.prisma.studioDesign.updateMany({
+        where: { id: designId, updatedAt: current.updatedAt, deletedAt: null },
+        data,
+      });
+      if (!written.count) {
+        throw new ConflictException(
+          'Un autre membre vient d’enregistrer cette création : fusion des deux versions requise',
+        );
+      }
+      return toStudioSummary(await this.findActive(designId));
+    }
     const design = await this.prisma.studioDesign.update({
       where: { id: designId },
-      data: {
-        ...(dto.name && { name: dto.name.trim() }),
-        ...(doc && {
-          doc: doc as unknown as Prisma.InputJsonValue,
-          width: Math.round(doc.width),
-          height: Math.round(doc.height),
-        }),
-        ...(dto.thumbnail && { thumbnail: dto.thumbnail }),
-      },
+      data,
     });
     return toStudioSummary(design);
   }
@@ -226,6 +266,92 @@ export class StudioService {
       data: { isFavorite },
     });
     return toStudioSummary(design);
+  }
+
+  /** État du site web de la création (adresse conservée après dépublication). */
+  private webState(design: WebRow) {
+    return {
+      published: Boolean(design.webPublishedAt && design.webSlug),
+      slug: design.webSlug ?? null,
+      publishedAt: design.webPublishedAt?.toISOString() ?? null,
+      views: design.webViews ?? 0,
+      dirty: Boolean(
+        design.webPublishedAt && design.updatedAt.getTime() > design.webPublishedAt.getTime(),
+      ),
+    };
+  }
+
+  private webDesigns(): WebDesignDelegate {
+    return this.prisma.studioDesign as unknown as WebDesignDelegate;
+  }
+
+  async webStatus(designId: string) {
+    return this.webState((await this.findActive(designId)) as WebRow);
+  }
+
+  /**
+   * Publie (ou republie) la création comme site web : instantané du document
+   * validé, adresse stable générée une fois (nom + suffixe aléatoire, jamais
+   * devinable par simple énumération des noms).
+   */
+  async publishWeb(designId: string) {
+    const design = (await this.findActive(designId)) as WebRow;
+    const doc = this.parseDoc(design.doc);
+    let slug = design.webSlug;
+    if (!slug) {
+      const base =
+        design.name
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 40)
+          .replace(/-+$/, '') || 'creation';
+      for (let attempt = 0; attempt < 5 && !slug; attempt++) {
+        const candidate = `${base}-${randomBytes(4).toString('hex')}`;
+        const taken = await this.webDesigns().findUnique({
+          where: { webSlug: candidate },
+          select: { id: true },
+        });
+        if (!taken) slug = candidate;
+      }
+      if (!slug) throw new ConflictException('Adresse du site indisponible, réessayez');
+    }
+    const updated = await this.webDesigns().update({
+      where: { id: designId },
+      data: {
+        webSlug: slug,
+        webPublishedAt: new Date(),
+        webDoc: doc as unknown as Prisma.InputJsonValue,
+      },
+    });
+    return this.webState(updated);
+  }
+
+  /** Dépublie le site (adresse conservée pour republier à la même adresse). */
+  async unpublishWeb(designId: string) {
+    await this.findActive(designId);
+    const updated = await this.webDesigns().update({
+      where: { id: designId },
+      data: { webPublishedAt: null, webDoc: Prisma.DbNull },
+    });
+    return this.webState(updated);
+  }
+
+  /** Page publique du site de la création ; 404 si dépubliée ou supprimée. */
+  async publicWebHtml(slug: string): Promise<string> {
+    if (!/^[a-z0-9](?:[a-z0-9-]{1,60}[a-z0-9])$/.test(slug))
+      throw new NotFoundException('Site introuvable');
+    const design = await this.webDesigns().findUnique({ where: { webSlug: slug } });
+    if (!design || design.deletedAt || !design.webPublishedAt || !design.webDoc)
+      throw new NotFoundException('Site introuvable');
+    const doc = this.parseDoc(design.webDoc);
+    await this.webDesigns().update({
+      where: { id: design.id },
+      data: { webViews: { increment: 1 } },
+    });
+    return buildDesignSiteHtml(design.name, doc);
   }
 
   /** Suppression douce : la création part à la corbeille, restaurable. */

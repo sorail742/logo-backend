@@ -9,6 +9,7 @@ import {
   designDocSchema,
   designNotesText,
   exportableAudio,
+  exportableGifs,
   exportablePageIndices,
   exportableVideos,
   pageDuration,
@@ -34,6 +35,8 @@ export interface StudioExportResult {
   audioTracks?: number;
   /** Clips vidéo joints au ZIP. */
   videoClips?: number;
+  /** GIF animés : intégrés animés au SVG, joints tels quels au ZIP JPG, 0 au PDF fixe. */
+  gifImages?: number;
   expiresAt: string;
 }
 
@@ -45,6 +48,7 @@ export interface StudioExportFile {
   notesPages: number;
   audioTracks: number;
   videoClips: number;
+  gifImages: number;
 }
 
 /**
@@ -85,6 +89,7 @@ export async function buildStudioExport(
       // Le PDF est visuel : audio et vidéo voyagent dans les exports ZIP et la présentation.
       audioTracks: 0,
       videoClips: 0,
+      gifImages: 0,
     };
   }
 
@@ -99,7 +104,12 @@ export async function buildStudioExport(
 
   const audio = exportableAudio(doc, pages);
   const videos = exportableVideos(doc, pages);
-  if (pages.length === 1 && !notes && !audio.length && !videos.length) {
+  const gifs = exportableGifs(doc, pages);
+  // SVG : le GIF animé est intégré tel quel dans la page, il bouge à
+  // l'ouverture. JPG : image fixe (première image du GIF), donc le fichier
+  // animé d'origine voyage dans le ZIP pour ne rien perdre.
+  const joinedGifs = input.format === 'jpg' ? gifs : [];
+  if (pages.length === 1 && !notes && !audio.length && !videos.length && !joinedGifs.length) {
     return {
       data: renderPage(pages[0]),
       fileName: `${slug}.${extension}`,
@@ -108,6 +118,7 @@ export async function buildStudioExport(
       notesPages: 0,
       audioTracks: 0,
       videoClips: 0,
+      gifImages: gifs.length,
     };
   }
   const entries: ZipEntry[] = pages.map((index) => ({
@@ -152,6 +163,20 @@ export async function buildStudioExport(
     });
     entries.push({ path: `${slug}/video.txt`, data: `${videoManifest.join('\n')}\n` });
   }
+  if (joinedGifs.length) {
+    const gifManifest: string[] = [];
+    joinedGifs.forEach(({ el, pageIndex }, i) => {
+      const file = `${slug}-gif-${i + 1}.gif`;
+      entries.push({
+        path: `${slug}/gif/${file}`,
+        data: Buffer.from(el.src.split(',')[1] ?? '', 'base64'),
+      });
+      gifManifest.push(
+        `${file} — ${el.name ?? el.alt ?? 'GIF animé'} (page ${pageIndex + 1}, ${el.naturalWidth} × ${el.naturalHeight} px, animé tel quel ; la page JPG montre sa première image)`,
+      );
+    });
+    entries.push({ path: `${slug}/gif.txt`, data: `${gifManifest.join('\n')}\n` });
+  }
   return {
     data: createZip(entries),
     fileName: `${slug}-${extension}.zip`,
@@ -160,6 +185,7 @@ export async function buildStudioExport(
     notesPages: notes ? 1 : 0,
     audioTracks: audio.length,
     videoClips: videos.length,
+    gifImages: gifs.length,
   };
 }
 
@@ -207,6 +233,7 @@ export class StudioExportService {
       notesPages: file.notesPages,
       audioTracks: file.audioTracks,
       videoClips: file.videoClips,
+      gifImages: file.gifImages,
       expiresAt: new Date(Date.now() + EXPORT_RETENTION_DAYS * 86_400_000).toISOString(),
     };
     await this.prisma.generationJob.update({

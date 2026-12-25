@@ -125,6 +125,20 @@ describe('rendu serveur des créations du Studio', () => {
     expect(designDocSchema.safeParse(bad).success).toBe(false);
   });
 
+  it('conserve la provenance PDF d’une page importée, bornée', () => {
+    const imported = doc();
+    imported.pages[0].source = { kind: 'pdf', name: 'Flyer boutique', page: 2 };
+    const parsed = designDocSchema.safeParse(imported);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.pages[0].source).toEqual({ kind: 'pdf', name: 'Flyer boutique', page: 2 });
+    const badPage = doc();
+    badPage.pages[0].source = { kind: 'pdf', name: 'Flyer', page: 0 };
+    expect(designDocSchema.safeParse(badPage).success).toBe(false);
+    const badName = doc();
+    badName.pages[0].source = { kind: 'pdf', name: 'x'.repeat(161), page: 1 };
+    expect(designDocSchema.safeParse(badName).success).toBe(false);
+  });
+
   it('conserve le groupId des éléments groupés (Studio)', () => {
     const grouped = doc();
     (grouped.pages[0].elements[1] as TextElement).groupId = 'a1b2c3d4e5f6';
@@ -198,6 +212,60 @@ describe('rendu serveur des créations du Studio', () => {
     expect(neonSvg).toContain('feGaussianBlur');
     expect(pageNeedsRaster(neon.pages[0])).toBe(true);
 
+    // Splice : copie colorée derrière, texte coupé en deux tranches décalées.
+    const splice = doc();
+    splice.pages[0].elements = [
+      text({ effect: { kind: 'splice', color: '#f59e0b', offset: 10, blur: 0, opacity: 1 } }),
+    ];
+    const spliceSvg = renderDesignPage(splice, 0);
+    expect(spliceSvg).toContain('-slice0');
+    expect(spliceSvg).toContain('-slice1');
+    expect(spliceSvg).toContain('translate(-5.5 0)');
+    expect(spliceSvg).toContain('translate(5.5 0)');
+    expect(spliceSvg).toContain('fill="#f59e0b"');
+    // Tranches clipées : PDF tramé à 300 dpi pour rester fidèle.
+    expect(pageNeedsRaster(splice.pages[0])).toBe(true);
+    expect(designDocSchema.safeParse(splice).success).toBe(true);
+
+    // Glitch : deux canaux décalés (couleur choisie + ambre Marka), six tranches.
+    const glitch = doc();
+    glitch.pages[0].elements = [
+      text({ effect: { kind: 'glitch', color: '#059669', offset: 6, blur: 0, opacity: 0.9 } }),
+    ];
+    const glitchSvg = renderDesignPage(glitch, 0);
+    expect(glitchSvg).toContain('translate(-6 0)');
+    expect(glitchSvg).toContain('translate(6 0)');
+    expect(glitchSvg).toContain('fill="#059669"');
+    expect(glitchSvg).toContain('fill="#f59e0b"');
+    expect(glitchSvg.match(/-slice\d/g)).toHaveLength(12);
+    expect(pageNeedsRaster(glitch.pages[0])).toBe(true);
+    // Couleur ambre choisie : le second canal passe en vert, jamais deux fois la même.
+    const glitchAmber = doc();
+    glitchAmber.pages[0].elements = [
+      text({ effect: { kind: 'glitch', color: '#f59e0b', offset: 6, blur: 0, opacity: 0.9 } }),
+    ];
+    expect(renderDesignPage(glitchAmber, 0)).toContain('fill="#059669"');
+
+    // 3D : extrusion pleine en 14 couches diagonales, vectorielle au PDF.
+    const depth = doc();
+    depth.pages[0].elements = [
+      text({ effect: { kind: 'depth', color: '#f59e0b', offset: 14, blur: 0, opacity: 1 } }),
+    ];
+    const depthSvg = renderDesignPage(depth, 0);
+    expect(depthSvg).toContain('translate(14 10.08)');
+    expect(depthSvg).toContain('translate(1 0.72)');
+    expect(depthSvg).not.toContain('-slice');
+    expect(pageNeedsRaster(depth.pages[0])).toBe(false);
+    expect(designDocSchema.safeParse(depth).success).toBe(true);
+    // Un effet inconnu reste refusé par le document borné.
+    const unknown = doc();
+    unknown.pages[0].elements = [
+      text({
+        effect: { kind: 'hologram', color: '#f59e0b', offset: 6, blur: 0, opacity: 0.9 } as never,
+      }),
+    ];
+    expect(designDocSchema.safeParse(unknown).success).toBe(false);
+
     const list = doc();
     list.pages[0].elements = [
       text({
@@ -226,5 +294,35 @@ describe('rendu serveur des créations du Studio', () => {
       }),
     ];
     expect(designDocSchema.safeParse(good).success).toBe(true);
+  });
+
+  it('éléments 3D : six volumes ombrés validés et rendus côté serveur', () => {
+    const shapes = ['cube', 'sphere', 'cylinder', 'cone', 'pyramid', 'torus'] as const;
+    const volumes = doc();
+    volumes.pages[0].elements = shapes.map((shape, i) => ({
+      id: `vol-${shape}`,
+      type: 'shape' as const,
+      shape,
+      x: i * 160,
+      y: 100,
+      width: 140,
+      height: 140,
+      rotation: 0,
+      opacity: 1,
+      fill: { type: 'solid' as const, color: '#0f766e' },
+    }));
+    expect(designDocSchema.safeParse(volumes).success).toBe(true);
+    const svg = renderDesignPage(volumes, 0);
+    // Ombrage dérivé de la couleur : face claire et face sombre présentes, dégradés 3D définis.
+    expect(svg).toContain('#0f766e');
+    expect(svg).toContain('-3d');
+    expect(svg).toContain('fill-rule="evenodd"');
+    expect((svg.match(/<polygon/g) ?? []).length).toBeGreaterThanOrEqual(5);
+    // Un volume inconnu reste refusé par le document borné.
+    const unknown = doc();
+    unknown.pages[0].elements = [
+      { ...volumes.pages[0].elements[0], shape: 'dodecahedron' } as never,
+    ];
+    expect(designDocSchema.safeParse(unknown).success).toBe(false);
   });
 });

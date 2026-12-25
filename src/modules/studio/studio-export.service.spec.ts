@@ -217,4 +217,48 @@ describe('Export Studio — sélection, pages masquées, notes', () => {
     const pdf = await buildStudioExport(withVideo, 'Affiche', input({ format: 'pdf', pages: [0] }));
     expect(pdf.videoClips).toBe(0);
   });
+
+  it('GIF animé : intégré au SVG, joint tel quel au ZIP JPG, absent du PDF fixe', async () => {
+    const withGif = designDocSchema.parse({
+      version: 1,
+      width: 1080,
+      height: 1080,
+      pages: [
+        {
+          id: 'p1',
+          background: { type: 'solid', color: '#ffffff' },
+          elements: [
+            {
+              id: 'g1',
+              type: 'image',
+              name: 'Pousse animée',
+              src: 'data:image/gif;base64,R0lGODlhBAAEAIEAAA9rXAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBFAABACwAAAAABAAEAIH1ngsAAAAAAAAAAAAICQABCBxIsCCAgAA7',
+              naturalWidth: 4,
+              naturalHeight: 4,
+              fit: 'cover',
+              mask: 'none',
+              x: 60,
+              y: 60,
+              width: 400,
+              height: 400,
+              rotation: 0,
+              opacity: 1,
+            },
+          ],
+        },
+      ],
+    });
+    const svg = await buildStudioExport(withGif, 'Affiche', input({ pages: [0] }));
+    expect(svg.fileName).toBe('affiche.svg');
+    expect(svg.gifImages).toBe(1);
+    expect(svg.data.toString()).toContain('data:image/gif;base64,');
+    const jpg = await buildStudioExport(withGif, 'Affiche', input({ format: 'jpg', pages: [0] }));
+    expect(jpg.fileName).toBe('affiche-jpg.zip');
+    expect(jpg.gifImages).toBe(1);
+    const names = jpg.data.toString('latin1');
+    expect(names).toContain('gif/affiche-gif-1.gif');
+    expect(names).toContain('gif.txt');
+    const pdf = await buildStudioExport(withGif, 'Affiche', input({ format: 'pdf', pages: [0] }));
+    expect(pdf.gifImages).toBe(0);
+  });
 });

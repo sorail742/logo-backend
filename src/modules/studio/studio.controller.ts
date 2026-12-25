@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -7,18 +8,23 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  type MessageEvent,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Put,
   Query,
+  Res,
+  Sse,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
+import { defer, interval, map, merge, of, type Observable } from 'rxjs';
 import type { AuthUser, WorkspaceContext } from '../../common/auth-user';
-import { CurrentUser, CurrentWorkspace, WorkspaceAccess } from '../../common/decorators';
+import type { Response } from 'express';
+import { CurrentUser, CurrentWorkspace, Public, WorkspaceAccess } from '../../common/decorators';
 import { AuditService } from '../audit/audit.service';
 import { projectEvent } from '../projects/project-activity';
 import {
@@ -28,12 +34,14 @@ import {
   FavoriteStudioDesignDto,
   GenerateStudioImagesDto,
   ListStudioDesignsDto,
+  StudioPresenceDto,
   StudioTranslateDto,
   StudioWritingDto,
   UpdateStudioDesignDto,
 } from './studio.dto';
 import { StudioCutoutService } from './studio-cutout.service';
 import { StudioImagesService } from './studio-images.service';
+import { StudioPresenceService, type PresenceEvent } from './studio-presence.service';
 import { toStudioCutoutDto, toStudioTranslateDto, toStudioWritingDto } from './studio.presenter';
 import { StudioService } from './studio.service';
 import { StudioTranslateService } from './studio-translate.service';
@@ -50,6 +58,7 @@ export class StudioController {
     private readonly cutouts: StudioCutoutService,
     private readonly writing: StudioWritingService,
     private readonly translate: StudioTranslateService,
+    private readonly presence: StudioPresenceService,
     private readonly audit: AuditService,
   ) {}
 
@@ -155,8 +164,70 @@ export class StudioController {
   @Put('studio-designs/:sdid')
   @WorkspaceAccess('EDITOR')
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
-  update(@Param('sdid', ParseUUIDPipe) sdid: string, @Body() dto: UpdateStudioDesignDto) {
-    return this.studio.update(sdid, dto);
+  async update(
+    @Param('sdid', ParseUUIDPipe) sdid: string,
+    @Body() dto: UpdateStudioDesignDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    const design = await this.studio.update(sdid, dto);
+    // Annonce aux autres sessions présentes, sans bloquer la réponse.
+    void this.presence
+      .announceSaved(sdid, user.id, dto.sessionId ?? null)
+      .catch(() => undefined);
+    return design;
+  }
+
+  /**
+   * Battement de présence temps réel (page, curseur, sélection) : rend le
+   * roster courant. Débit large, le curseur bouge souvent.
+   */
+  @Post('studio-designs/:sdid/presence')
+  @Header('Cache-Control', 'private, no-store')
+  @WorkspaceAccess('VIEWER')
+  @Throttle({ default: { limit: 900, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  heartbeat(
+    @Param('sdid', ParseUUIDPipe) sdid: string,
+    @Body() dto: StudioPresenceDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.presence.heartbeat(sdid, user.id, dto);
+  }
+
+  /** Départ explicite de la session de présence (fermeture de l'éditeur). */
+  @Delete('studio-designs/:sdid/presence')
+  @WorkspaceAccess('VIEWER')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async leavePresence(
+    @Param('sdid', ParseUUIDPipe) sdid: string,
+    @Query('sessionId') sessionId: string | undefined,
+    @CurrentUser() user: AuthUser,
+  ) {
+    if (!sessionId || !/^[A-Za-z0-9-]{8,64}$/.test(sessionId)) {
+      throw new BadRequestException('sessionId invalide');
+    }
+    await this.presence.leave(sdid, user.id, sessionId);
+  }
+
+  /**
+   * Flux de présence (SSE) : roster courant d'abord, puis événements en
+   * direct (pair, départ, sauvegarde), plus un roster rafraîchi toutes les
+   * 10 s qui sert de keepalive et fait expirer les sessions silencieuses.
+   */
+  @Sse('studio-designs/:sdid/presence/events')
+  @WorkspaceAccess('VIEWER')
+  presenceEvents$(@Param('sdid', ParseUUIDPipe) sdid: string): Observable<MessageEvent> {
+    const roster = (): PresenceEvent => ({
+      kind: 'roster',
+      designId: sdid,
+      peers: this.presence.roster(sdid),
+    });
+    return merge(
+      defer(() => of(roster())),
+      this.presence.stream(sdid),
+      interval(10_000).pipe(map(roster)),
+    ).pipe(map((data) => ({ type: 'presence', data })));
   }
 
   @Post('studio-designs/:sdid/duplicate')
@@ -223,6 +294,35 @@ export class StudioController {
     return this.studio.duplicateVersion(sdid, vid, user.id);
   }
 
+  /** Site web depuis le Studio : état, publication, dépublication (inclus, sans mur payant). */
+  @Get('studio-designs/:sdid/website')
+  @Header('Cache-Control', 'private, no-store')
+  @WorkspaceAccess('VIEWER')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  webStatus(@Param('sdid', ParseUUIDPipe) sdid: string) {
+    return this.studio.webStatus(sdid);
+  }
+
+  @Post('studio-designs/:sdid/website/publish')
+  @WorkspaceAccess('EDITOR')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async publishWeb(@Param('sdid', ParseUUIDPipe) sdid: string, @CurrentUser() user: AuthUser, @CurrentWorkspace() ws: WorkspaceContext) {
+    const state = await this.studio.publishWeb(sdid);
+    await this.audit.log(projectEvent(ws.projectId!, user.id, 'studio.website.publish', { slug: state.slug }));
+    return state;
+  }
+
+  @Post('studio-designs/:sdid/website/unpublish')
+  @WorkspaceAccess('EDITOR')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async unpublishWeb(@Param('sdid', ParseUUIDPipe) sdid: string, @CurrentUser() user: AuthUser, @CurrentWorkspace() ws: WorkspaceContext) {
+    const state = await this.studio.unpublishWeb(sdid);
+    await this.audit.log(projectEvent(ws.projectId!, user.id, 'studio.website.unpublish', { slug: state.slug }));
+    return state;
+  }
+
   @Post('studio-designs/:sdid/export')
   @WorkspaceAccess('EDITOR', { download: true })
   @HttpCode(HttpStatus.ACCEPTED)
@@ -247,5 +347,22 @@ export class StudioController {
       }),
     );
     return job;
+  }
+}
+
+/** Site web publié depuis le Studio, sans authentification (servi par le front sous /creation/<adresse>). */
+@ApiTags('studio')
+@Public()
+@Controller('public')
+export class PublicDesignSiteController {
+  constructor(private readonly studio: StudioService) {}
+
+  @Get('design-sites/:slug')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  async page(@Param('slug') slug: string, @Res() res: Response) {
+    const html = await this.studio.publicWebHtml(slug);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type('text/html; charset=utf-8').send(html);
   }
 }

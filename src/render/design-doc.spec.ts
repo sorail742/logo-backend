@@ -1,15 +1,23 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { renderDesignPage } from './design';
 import {
   audioExtension,
   designDocSchema,
   designNotesText,
   exportableAudio,
+  exportableGifs,
+  gifFrameCount,
+  isAnimatedGifDataUrl,
   exportablePageIndices,
   exportableVideos,
   pageDuration,
   videoExtension,
   type DesignDoc,
 } from './design-doc';
+
+const GIF_ANIME =
+  'data:image/gif;base64,R0lGODlhBAAEAIEAAA9rXAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBFAABACwAAAAABAAEAIH1ngsAAAAAAAAAAAAICQABCBxIsCCAgAA7';
 
 const PNG_1PX =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -100,13 +108,13 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
 
   it('refuse une animation inconnue ou une durée hors bornes', () => {
     for (const animation of [
-      { kind: 'bounce' },
+      { kind: 'tourbillon' },
       { kind: 'fade', durationMs: 10 },
       { kind: 'fade', durationMs: 60_000 },
     ]) {
       expect(designDocSchema.safeParse(element({ animation })).success).toBe(false);
     }
-    for (const kind of ['fade', 'rise', 'zoom', 'spin', 'pulse', 'float']) {
+    for (const kind of ['fade', 'rise', 'zoom', 'spin', 'pulse', 'float', 'wiggle', 'bounce']) {
       expect(designDocSchema.safeParse(element({ animation: { kind } })).success).toBe(true);
     }
   });
@@ -154,6 +162,22 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
     expect(svg).toContain('aria-label="Devanture de la boutique"');
     expect(svg).toContain('data-animation="rise"');
     expect(svg).toContain('data-animation-duration="600"');
+  });
+
+  it('autocollants animés : boucles wiggle et bounce bornées, kind inconnu refusé', () => {
+    for (const kind of ['wiggle', 'bounce']) {
+      const parsed = designDocSchema.parse(
+        element({ animation: { kind, durationMs: 1100 } }),
+      );
+      expect(renderDesignPage(parsed, 0)).toContain(`data-animation="${kind}"`);
+    }
+    expect(
+      designDocSchema.safeParse(element({ animation: { kind: 'tourbillon' } })).success,
+    ).toBe(false);
+    expect(
+      designDocSchema.safeParse(element({ animation: { kind: 'bounce', durationMs: 99999 } }))
+        .success,
+    ).toBe(false);
   });
 
   it('pages exportables : masquées exclues même sélectionnées, doublons retirés', () => {
@@ -290,5 +314,89 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
       ).success,
     ).toBe(false);
     expect(designDocSchema.safeParse(withClip([], { durationSec: 500 })).success).toBe(false);
+  });
+
+  it('maquette : cadre borné, image posée dans la zone du support au rendu', () => {
+    const image = {
+      id: 'm1',
+      type: 'image',
+      name: 'Logo sur t-shirt',
+      src: PNG_1PX,
+      naturalWidth: 800,
+      naturalHeight: 800,
+      fit: 'contain',
+      mask: 'none',
+      mockup: { kind: 'tshirt', color: '#ffffff' },
+      x: 240,
+      y: 240,
+      width: 600,
+      height: 600,
+      rotation: 0,
+      opacity: 1,
+    };
+    const withImage = (elements: unknown[]) => ({
+      version: 1,
+      width: 1080,
+      height: 1080,
+      pages: [{ id: 'p1', background: { type: 'solid', color: '#ffffff' }, elements }],
+    });
+    const parsed = designDocSchema.parse(withImage([image]));
+    const svg = renderDesignPage(parsed, 0, {});
+    // Zone d'impression du t-shirt : x 30 %, y 30 %, 40 % × 42 % de 600.
+    expect(svg).toContain('x="180" y="180" width="240" height="252"');
+    expect(svg).toContain(PNG_1PX);
+    // Sans maquette, le rendu image classique reprend (plein élément).
+    const plain = designDocSchema.parse(withImage([{ ...image, mockup: null }]));
+    expect(renderDesignPage(plain, 0, {})).not.toContain('width="240" height="252"');
+    for (const bad of [
+      { ...image, mockup: { kind: 'voiture', color: '#ffffff' } },
+      { ...image, mockup: { kind: 'mug', color: 'rouge' } },
+      { ...image, mockup: { kind: 'mug', color: '#fff' } },
+    ]) {
+      expect(designDocSchema.safeParse(withImage([bad])).success).toBe(false);
+    }
+  });
+
+  it('police importée : WOFF réel accepté, texte rendu en tracés, faux fichiers refusés', () => {
+    const woff = readFileSync(join(__dirname, '..', '..', 'assets', 'fonts', 'lobster-latin-400-normal.woff'));
+    const src = `data:font/woff;base64,${woff.toString('base64')}`;
+    const font = { id: 'ma-police', name: 'Ma police', format: 'woff', src };
+    const text = {
+      id: 'titre', type: 'text', text: 'Conakry', fontId: 'custom:ma-police', fontWeight: 400,
+      fontSize: 80, letterSpacing: 0, lineHeight: 1.2, align: 'left', uppercase: false,
+      fill: { type: 'solid', color: '#052e22' }, x: 40, y: 40, width: 600, height: 120, rotation: 0, opacity: 1,
+    };
+    const withFont = (fonts: unknown, elements: unknown[] = [text]) => ({
+      version: 1, width: 1080, height: 1080, fonts,
+      pages: [{ id: 'p1', background: { type: 'solid', color: '#ffffff' }, elements }],
+    });
+    const parsed = designDocSchema.parse(withFont([font]));
+    const svg = renderDesignPage(parsed, 0, {});
+    expect(svg).toContain('<path d="M');
+    expect(svg).not.toContain('Conakry</');
+    // Texte sur une police absente, doublon, format mensonger, contenu non-police : refusés.
+    expect(designDocSchema.safeParse(withFont([])).success).toBe(false);
+    expect(designDocSchema.safeParse(withFont([font, font])).success).toBe(false);
+    expect(designDocSchema.safeParse(withFont([{ ...font, format: 'ttf' }])).success).toBe(false);
+    const fake = `data:font/woff;base64,${Buffer.from('pas une police du tout').toString('base64')}`;
+    expect(designDocSchema.safeParse(withFont([{ ...font, src: fake }])).success).toBe(false);
+    expect(designDocSchema.safeParse(withFont(Array(5).fill(font))).success).toBe(false);
+  });
+
+  it('GIF animé : accepté tel quel, faux GIF refusé, joint aux exports fixes', () => {
+    expect(gifFrameCount(Buffer.from(GIF_ANIME.split(',')[1], 'base64'))).toBe(2);
+    expect(isAnimatedGifDataUrl(GIF_ANIME)).toBe(true);
+    expect(isAnimatedGifDataUrl(PNG_1PX)).toBe(false);
+    const base = doc();
+    const pages = base.pages as Record<string, unknown>[];
+    const elements = pages[0].elements as Record<string, unknown>[];
+    elements[1] = { ...elements[1], src: GIF_ANIME, naturalWidth: 4, naturalHeight: 4 };
+    const parsed = designDocSchema.parse(base);
+    expect(exportableGifs(parsed, [0])).toHaveLength(1);
+    expect(exportableGifs(parsed, [2])).toHaveLength(0);
+    expect(renderDesignPage(parsed, 0)).toContain('data:image/gif;base64,');
+    // Un PNG renommé en GIF est refusé : la signature ne ment pas.
+    elements[1] = { ...elements[1], src: PNG_1PX.replace('image/png', 'image/gif') };
+    expect(designDocSchema.safeParse(base).success).toBe(false);
   });
 });
