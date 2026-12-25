@@ -26,6 +26,8 @@ export const MAX_CUSTOM_FONTS = 4;
 export const MAX_CUSTOM_FONT_BYTES = 1_500_000;
 /** Taille maximale d'un document sérialisé. */
 export const MAX_DOC_BYTES = 14_000_000;
+/** Applications interactives du document, incluses sans mur payant. */
+export const MAX_WIDGETS = 8;
 
 const color = z.string().regex(HEX_COLOR, 'Couleur attendue au format #rrggbb');
 const num = (min: number, max: number) => z.number().finite().min(min).max(max);
@@ -42,6 +44,54 @@ export const paintSchema = z.discriminatedUnion('type', [
     stops: z.array(stop).min(2).max(8),
   }),
   z.object({ type: z.literal('radial'), stops: z.array(stop).min(2).max(8) }),
+  // Motif tuilé façon Canva (import PDF éditable) : tuile répétée, bornée.
+  z.object({
+    type: z.literal('pattern'),
+    tileWidth: num(0.1, 1000),
+    tileHeight: num(0.1, 1000),
+    // Rotation écran en degrés, miroir et inclinaison (tangente bornée
+    // à 20, axes presque parallèles compris), repris de la matrice du
+    // motif PDF, cisaillement compris. Tuile fine dès 0,1 px par sens.
+    rotation: num(-180, 180).optional(),
+    flip: z.boolean().optional(),
+    skew: num(-20, 20).optional(),
+    shapes: z
+      .array(
+        z.object({
+          kind: z.enum(['rect', 'ellipse', 'polygon']),
+          x: num(-1000, 2000),
+          y: num(-1000, 2000),
+          width: num(0, 2000),
+          height: num(0, 2000),
+          points: z.array(z.tuple([num(-1000, 2000), num(-1000, 2000)])).max(24).optional(),
+          // Contre-formes du motif (trou pair-impair importé), bornées.
+          holes: z
+            .array(z.array(z.tuple([num(-1000, 2000), num(-1000, 2000)])).min(2).max(24))
+            .max(8)
+            .optional(),
+          evenOdd: z.boolean().optional(),
+          color: color.nullable().optional(),
+          opacity: num(0, 1).optional(),
+          strokeColor: color.nullable().optional(),
+          strokeWidth: num(0, 200).optional(),
+        }),
+      )
+      .min(1)
+      // Tuile riche importée du PDF : 256 formes au plus, et un budget total
+      // de sommets (forme, points et contre-formes) pour borner le rendu,
+      // même borne que l'importeur et le client front.
+      .max(256)
+      .refine(
+        (shapes) =>
+          shapes.reduce(
+            (sum, shape) =>
+              sum + 1 + (shape.points?.length ?? 0)
+              + (shape.holes?.reduce((acc, hole) => acc + hole.length, 0) ?? 0),
+            0,
+          ) <= 4096,
+        'Motif tuilé trop riche (4096 sommets au plus)',
+      ),
+  }),
 ]);
 export type Paint = z.infer<typeof paintSchema>;
 
@@ -141,6 +191,21 @@ const base = {
   hidden: z.boolean().optional(),
   shadow: shadowSchema.nullable().optional(),
   blend: z.enum(BLEND_MODES).optional(),
+  // Découpes importées du PDF (opérateurs W/W*) : chemins en fraction de
+  // la boîte (coordonnées -2 à 3), intersection des découpes successives,
+  // bornées comme côté front (4 découpes, 8 chemins, 240 sommets).
+  clips: z
+    .array(
+      z.object({
+        paths: z
+          .array(z.array(z.tuple([num(-2, 3), num(-2, 3)])).min(3).max(240))
+          .min(1)
+          .max(8),
+        evenOdd: z.boolean().optional(),
+      }),
+    )
+    .max(4)
+    .optional(),
   animation: animationSchema.optional(),
   link: linkSchema.optional(),
 };
@@ -193,6 +258,7 @@ const shapeSchema = z.object({
     'star',
     'line',
     'arrow',
+    'connector',
     'blob',
     'arch',
     'cube',
@@ -206,8 +272,30 @@ const shapeSchema = z.object({
   stroke: strokeSchema.nullable().optional(),
   radius: num(0, 100_000).optional(),
   sides: z.number().int().min(3).max(24).optional(),
+  // Tracé libre importé (PDF) : sommets en fraction de la boîte, bornés
+  // comme côté front ; ouvert = trait sans fermeture.
+  points: z.array(z.tuple([num(0, 1), num(0, 1)])).min(2).max(240).optional(),
+  open: z.boolean().optional(),
+  // Contre-formes du tracé composé importé (lettres creuses, anneaux) :
+  // fractions de la boîte, bornées comme côté front, trou pair-impair.
+  holes: z
+    .array(z.array(z.tuple([num(0, 1), num(0, 1)])).min(2).max(240))
+    .max(24)
+    .optional(),
+  evenOdd: z.boolean().optional(),
   innerRatio: num(0.1, 0.95).optional(),
   seed: z.number().int().min(0).max(1_000_000).optional(),
+  // Connecteur attaché façon tableau blanc Canva, inclus : relie deux
+  // éléments de la même page, géométrie recalculée au rendu des deux côtés.
+  connector: z
+    .object({
+      fromId: z.string().min(1).max(64),
+      toId: z.string().min(1).max(64),
+      route: z.enum(['straight', 'elbow', 'curved']),
+      startArrow: z.boolean().optional(),
+      endArrow: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 const iconNode = z
@@ -288,6 +376,8 @@ const adjustSchema = z.object({
   ...(Object.fromEntries(
     Object.entries(ADJUST_RANGES).map(([key, [min, max]]) => [key, num(min, max).optional()]),
   ) as Record<keyof typeof ADJUST_RANGES, z.ZodOptional<z.ZodNumber>>),
+  tiltPosition: num(0, 100).optional(),
+  tiltWidth: num(5, 90).optional(),
   tone: z.enum(['color', 'mono', 'sepia', 'duotone']).optional(),
   duotone: z.tuple([color, color]).optional(),
   invert: z.boolean().optional(),
@@ -356,9 +446,43 @@ const imageSchema = z.object({
   /** Maquette façon Canva : cadre dessiné autour de l'image, inclus sans mur payant. */
   mockup: z
     .object({
-      kind: z.enum(['phone', 'laptop', 'tshirt', 'mug', 'poster', 'card']),
+      kind: z.enum(['phone', 'laptop', 'tshirt', 'mug', 'poster', 'card', 'cap', 'tote', 'sign', 'bottle', 'hoodie', 'apron', 'box', 'bag', 'photo']),
       color,
+      /** Angle de vue en perspective, même liste que le front. */
+      view: z.enum(['flat', 'left', 'right', 'top']).optional(),
+      /**
+       * Maquette sur la vraie photo du produit de l'utilisateur : photo
+       * PNG ou JPEG intégrée bornée, quatre coins de la surface en
+       * fractions de l'élément, force de l'impression de 0,3 à 1.
+       * Présente seulement quand kind vaut photo.
+       */
+      photo: z
+        .object({
+          src: z
+            .string()
+            .max(MAX_IMAGE_BYTES * 1.4)
+            .regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, 'Photo du produit attendue en PNG ou JPEG intégré'),
+          corners: z.tuple([
+            z.tuple([num(0, 1), num(0, 1)]),
+            z.tuple([num(0, 1), num(0, 1)]),
+            z.tuple([num(0, 1), num(0, 1)]),
+            z.tuple([num(0, 1), num(0, 1)]),
+          ]),
+          opacity: num(0.3, 1),
+        })
+        .optional(),
     })
+    .refine((mockup) => (mockup.kind === 'photo') === !!mockup.photo, 'Photo du produit requise pour la maquette photo, interdite sinon')
+    .nullable()
+    .optional(),
+  /**
+   * Cadre étendu façon Magic Expand de Canva, inclus sans mur payant : la
+   * photo reste entière au centre du nouveau format, le fond ajouté est
+   * prolongé depuis la photo elle même en flou doux ou en miroir, douceur
+   * de 0 à 1, aucune image générée. Même contrat que le front.
+   */
+  expand: z
+    .object({ mode: z.enum(['blur', 'mirror']), amount: num(0, 1) })
     .nullable()
     .optional(),
 });
@@ -366,7 +490,8 @@ const imageSchema = z.object({
 const VIDEO_DATA_URL = /^data:video\/(mp4|webm)(?:;codecs=[\w.,-]+)?;base64,[A-Za-z0-9+/=]+$/;
 
 /**
- * Clip vidéo façon Canva, inclus : importé sur la page, lu dans le canevas et
+ * Clip vidéo façon Canva, inclus : importé sur la page ou fond animé de la
+ * bibliothèque Marka (libraryId borné à ses scènes), lu dans le canevas et
  * en présentation, rognage, volume, silence et boucle bornés. L'affiche
  * capturée à l'import sert aux rendus image et PDF ; le fichier voyage dans
  * les exports ZIP, jamais intégré au SVG ou au PDF.
@@ -393,13 +518,36 @@ const videoSchema = z.object({
     loop: z.boolean().optional(),
     startSec: num(0, 600).optional(),
     endSec: num(0, 600).optional(),
+    /** Scène de la bibliothèque vidéo Marka, même liste que le front, absent si importé. */
+    libraryId: z
+      .enum(['vagues', 'confettis', 'soleil', 'rubans', 'feuilles', 'anneaux'])
+      .optional(),
   });
+
+/**
+ * Application interactive façon Canva, incluse : quiz corrigé, sondage voté ou
+ * calculateur de prix. Jouable en présentation côté front ; le serveur valide
+ * les bornes et rend la même carte en statique dans SVG, JPG et PDF.
+ */
+const widgetSchema = z.object({
+  ...base,
+  type: z.literal('widget'),
+  kind: z.enum(['quiz', 'poll', 'calculator']),
+  title: z.string().trim().min(1).max(120),
+  options: z.array(z.string().trim().min(1).max(80)).max(4),
+  correctIndex: z.number().int().min(0).max(3).optional(),
+  unitPrice: num(0, 100_000_000).optional(),
+  unitLabel: z.string().trim().min(1).max(20).optional(),
+  accent: color,
+});
 
 const svgSchema = z.object({
   ...base,
   type: z.literal('svg'),
   svg: z.string().max(MAX_SVG_BYTES),
-  source: z.enum(['logo', 'stamp', 'graphic', 'drawing']),
+  // model3d : modèle OBJ importé ; library3d : objet de la bibliothèque 3D
+  // Marka. Tous deux projetés et ombrés côté client en SVG borné.
+  source: z.enum(['logo', 'stamp', 'graphic', 'drawing', 'model3d', 'library3d']),
 });
 
 export const elementSchema = z.discriminatedUnion('type', [
@@ -409,6 +557,7 @@ export const elementSchema = z.discriminatedUnion('type', [
   imageSchema,
   videoSchema,
   svgSchema,
+  widgetSchema,
 ]);
 
 export const pageSchema = z.object({
@@ -432,15 +581,26 @@ export const pageSchema = z.object({
   durationSec: num(1, 120).optional(),
   /** Transition vers cette page (présentation et GIF) : null = aucune, absent = préférence. */
   transition: z
-    .object({ kind: z.enum(['fade', 'slide', 'zoom', 'wipe']), durationSec: num(0.2, 2) })
+    .object({ kind: z.enum(['fade', 'slide', 'zoom', 'wipe', 'morph']), durationSec: num(0.2, 2) })
     .nullable()
     .optional(),
-  /** Sous-titre vidéo de la page (présentation, GIF incrusté, SRT) : texte réel borné. */
+  /** Sous-titre vidéo de la page (présentation, GIF incrusté, SRT) : texte réel borné, tapé ou dicté. */
   caption: z
     .object({
       text: z.string().max(240),
       style: z.enum(['band', 'light', 'amber']),
       size: z.enum(['m', 'l']),
+      source: z.enum(['manual', 'dictation']).optional(),
+      lang: z.enum(['fr', 'en']).optional(),
+    })
+    .optional(),
+  /** Voix de synthèse de la page (lue par l'appareil) : texte réel borné, langue, vitesse et hauteur bornées. */
+  voice: z
+    .object({
+      text: z.string().max(500),
+      lang: z.enum(['fr', 'en']),
+      rate: num(0.5, 1.5),
+      pitch: num(0.5, 1.5),
     })
     .optional(),
   background: paintSchema,
@@ -600,7 +760,13 @@ export type PageCaption = NonNullable<DesignPage['caption']>;
 export function pageCaption(page: DesignPage): PageCaption | null {
   const text = page.caption?.text.replace(/\s+/g, ' ').trim().slice(0, 240);
   if (!text || !page.caption) return null;
-  return { text, style: page.caption.style, size: page.caption.size };
+  return {
+    text,
+    style: page.caption.style,
+    size: page.caption.size,
+    ...(page.caption.source ? { source: page.caption.source } : {}),
+    ...(page.caption.lang ? { lang: page.caption.lang } : {}),
+  };
 }
 
 export interface CaptionLayout {
@@ -661,6 +827,48 @@ export function captionLayout(caption: PageCaption, pageWidth: number, pageHeigh
     radius: fontSize * 0.45,
     ...palette,
   };
+}
+
+export type PageVoice = NonNullable<DesignPage['voice']>;
+
+/** Voix de synthèse réglée d'une page, bornée comme le front, ou null si vide. */
+export function pageVoice(page: DesignPage): PageVoice | null {
+  const text = page.voice?.text.replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (!text || !page.voice) return null;
+  return { text, lang: page.voice.lang, rate: page.voice.rate, pitch: page.voice.pitch };
+}
+
+/**
+ * Durée estimée de lecture en secondes : environ 150 mots par minute à
+ * vitesse 1, ajustée par la vitesse choisie. Même règle que le front,
+ * estimation annoncée comme telle, jamais une durée mesurée.
+ */
+export function estimateVoiceSec(voice: PageVoice): number {
+  const words = voice.text.split(/\s+/).filter(Boolean).length;
+  if (!words) return 0;
+  return Math.max(1, Math.round((words / (150 * voice.rate)) * 60 * 10) / 10);
+}
+
+/**
+ * Script des voix de synthèse des pages choisies, calé sur les durées réelles
+ * de la timeline, joint aux exports ZIP. Même texte que le front.
+ */
+export function voiceScript(doc: DesignDoc, pages: number[]): string {
+  const lines: string[] = [];
+  let at = 0;
+  for (const i of pages) {
+    const page = doc.pages[i];
+    if (!page) continue;
+    const duration = pageDuration(page);
+    const voice = pageVoice(page);
+    if (voice) {
+      lines.push(
+        `Page ${i + 1} (${at.toFixed(1)} s à ${(at + duration).toFixed(1)} s, ${voice.lang === 'fr' ? 'français' : 'anglais'}, vitesse ${voice.rate.toFixed(2)}, hauteur ${voice.pitch.toFixed(2)}, lecture estimée ${estimateVoiceSec(voice).toFixed(1)} s) : ${voice.text}`,
+      );
+    }
+    at += duration;
+  }
+  return lines.length ? `${lines.join('\n')}\n` : '';
 }
 
 const srtTime = (seconds: number) => {
@@ -724,6 +932,27 @@ export const designDocSchema = z.object({
       ctx.addIssue({ code: 'custom', path: ['pages'], message: 'Rognage de clip incohérent' });
     }
   }
+  const widgets = doc.pages.flatMap((page) => page.elements.filter((el) => el.type === 'widget'));
+  if (widgets.length > MAX_WIDGETS) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pages'],
+      message: `Trop d’applications interactives : ${MAX_WIDGETS} au plus par création`,
+    });
+  }
+  for (const widget of widgets) {
+    if (widget.type !== 'widget') continue;
+    const coherent =
+      widget.kind === 'calculator'
+        ? widget.options.length === 0 && widget.correctIndex === undefined && widget.unitPrice !== undefined
+        : widget.options.length >= 2 &&
+          (widget.kind === 'poll'
+            ? widget.correctIndex === undefined
+            : widget.correctIndex !== undefined && widget.correctIndex < widget.options.length);
+    if (!coherent) {
+      ctx.addIssue({ code: 'custom', path: ['pages'], message: 'Application interactive incohérente avec son type' });
+    }
+  }
   if (clips.length > MAX_VIDEO_CLIPS) {
     ctx.addIssue({
       code: 'custom',
@@ -749,6 +978,24 @@ export const designDocSchema = z.object({
   }
   for (const page of doc.pages) {
     for (const el of page.elements) {
+      // Connecteur attaché : la liaison n'existe que sur la forme connecteur,
+      // et elle relie deux éléments distincts de la même page.
+      if (el.type === 'shape' && (el.shape === 'connector') !== Boolean(el.connector)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pages'],
+          message: 'Un connecteur porte sa liaison, et elle seule',
+        });
+      }
+      // Cible supprimée depuis : le connecteur reste au document et le rendu
+      // retombe sur sa boîte, plutôt que de refuser toute la sauvegarde.
+      if (el.type === 'shape' && el.connector && el.connector.fromId === el.connector.toId) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pages'],
+          message: 'Connecteur relié à lui-même',
+        });
+      }
       if (el.type === 'text' && isCustomFontId(el.fontId) && !fontIds.has(el.fontId.slice(7))) {
         ctx.addIssue({ code: 'custom', path: ['fonts'], message: 'Texte sur une police importée absente du document' });
       }
@@ -771,6 +1018,7 @@ export type ImageElement = z.infer<typeof imageSchema>;
 export type VideoElement = z.infer<typeof videoSchema>;
 export type SvgElement = z.infer<typeof svgSchema>;
 export type IconElement = z.infer<typeof iconSchema>;
+export type WidgetElement = z.infer<typeof widgetSchema>;
 
 /**
  * Pages réellement exportées : sélection demandée (dédupliquée, triée, bornée

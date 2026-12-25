@@ -53,6 +53,9 @@ export const PROJECT_ACTIONS = {
   'studio.website.unpublish': () => 'a dépublié le site web de sa création',
   'studio.website.password': (after) =>
     after.protected ? 'a protégé le site web de sa création par mot de passe' : 'a retiré le mot de passe du site web de sa création',
+  'studio.website.domain': (after) =>
+    after.domain ? `a rattaché le domaine ${text(after.domain)} au site web de sa création` : 'a retiré le domaine personnalisé du site web de sa création',
+  'studio.website.domain.verify': (after) => `a prouvé le domaine ${text(after.domain)} du site web de sa création`,
   'site.create': () => 'a créé le site web',
   'site.publish': (after) => `a publié le site web (/site/${text(after.slug)})`,
   'site.unpublish': () => 'a dépublié le site web',

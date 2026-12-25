@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { MAX_STUDIO_VERSIONS, StudioService } from './studio.service';
+import { MAX_STUDIO_VERSIONS, normalizeWebDomain, StudioService } from './studio.service';
 
 // Faux Prisma en mémoire : assez fidèle pour les requêtes du service
 // (filtres projet/corbeille, tri, skip/take, suppression par ids).
@@ -14,10 +14,12 @@ function makeService() {
 
   const prisma = {
     studioDesign: {
-      findUnique: async ({ where }: { where: { id?: string; webSlug?: string } }) =>
+      findUnique: async ({ where }: { where: { id?: string; webSlug?: string; webDomain?: string } }) =>
         where.webSlug
           ? ([...designs.values()].find((d) => d.webSlug === where.webSlug) ?? null)
-          : (designs.get(where.id!) ?? null),
+          : where.webDomain
+            ? ([...designs.values()].find((d) => d.webDomain === where.webDomain) ?? null)
+            : (designs.get(where.id!) ?? null),
       findMany: async ({ where, take }: { where: Record<string, unknown>; take?: number }) =>
         [...designs.values()]
           .filter((d) => d.projectId === where.projectId)
@@ -440,5 +442,39 @@ describe('Studio — site web depuis la création', () => {
     expect(open.passwordProtected).toBe(false);
     expect(await service.publicWebHtml(state.slug!)).toContain('<title>Affiche</title>');
     await expect(service.setWebPassword(design.id, 'abc')).rejects.toThrow();
+  });
+
+  it('domaine personnalisé : rattache, prouve par TXT, sert par nom d’hôte', async () => {
+    const { service } = makeService();
+    const design = await createDesign(service);
+    await service.publishWeb(design.id);
+    expect(normalizeWebDomain('HTTPS://x.gn')).toBeNull();
+    expect(normalizeWebDomain('boutique')).toBeNull();
+    expect(normalizeWebDomain('192.168.0.1')).toBeNull();
+    expect(normalizeWebDomain('www.boutique.gn.')).toBe('www.boutique.gn');
+    await expect(service.setWebDomain(design.id, 'pas un domaine')).rejects.toBeInstanceOf(BadRequestException);
+    const attached = await service.setWebDomain(design.id, 'WWW.Boutique.GN');
+    expect(attached.domain).toBe('www.boutique.gn');
+    expect(attached.domainVerified).toBe(false);
+    expect(attached.domainTxtHost).toBe('_marka.www.boutique.gn');
+    expect(attached.domainTxtValue).toMatch(/^marka-verification=[0-9a-f]{32}$/);
+    // Non prouvé : le domaine ne sert rien.
+    await expect(service.publicWebHtmlByDomain('www.boutique.gn')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.verifyWebDomain(design.id, async () => [['autre-valeur']]),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    const verified = await service.verifyWebDomain(design.id, async (host) => {
+      expect(host).toBe('_marka.www.boutique.gn');
+      return [[attached.domainTxtValue!.slice(0, 10), attached.domainTxtValue!.slice(10)]];
+    });
+    expect(verified.domainVerified).toBe(true);
+    const { html } = await service.publicWebHtmlByDomain('www.boutique.gn:443');
+    expect(html).toContain('<title>Affiche</title>');
+    // Conflit avec une autre création, puis retrait.
+    const other = await createDesign(service);
+    await expect(service.setWebDomain(other.id, 'www.boutique.gn')).rejects.toBeInstanceOf(ConflictException);
+    const removed = await service.setWebDomain(design.id, null);
+    expect(removed).toMatchObject({ domain: null, domainVerified: false, domainTxtValue: null });
+    await expect(service.publicWebHtmlByDomain('www.boutique.gn')).rejects.toBeInstanceOf(NotFoundException);
   });
 });

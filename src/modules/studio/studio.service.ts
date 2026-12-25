@@ -16,6 +16,8 @@ import {
   type DesignDoc,
 } from '../../render/design-doc';
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { resolveTxt } from 'node:dns/promises';
+import { domainToASCII } from 'node:url';
 import { buildDesignSiteHtml, buildDesignSiteLockHtml } from '../../render/design-site';
 import { sanitizeSvg } from '../../render/svg';
 import { videoExportPlan } from '../../render/video-plan';
@@ -57,6 +59,9 @@ interface WebRow extends StudioDesign {
   webDoc: unknown;
   webViews: number;
   webPasswordHash: string | null;
+  webDomain: string | null;
+  webDomainToken: string | null;
+  webDomainVerifiedAt: Date | null;
 }
 interface WebDesignDelegate {
   findUnique(args: unknown): Promise<WebRow | null>;
@@ -76,6 +81,25 @@ function stableStringify(value: unknown): string {
   }
   return JSON.stringify(value) ?? 'null';
 }
+
+/** Domaine canonique (minuscules, punycode) ou null si la forme est refusée. */
+export function normalizeWebDomain(raw: string): string | null {
+  const cleaned = raw.trim().toLowerCase().replace(/\.$/, '');
+  if (!cleaned || cleaned.length > 253 || /[\s/:@?#[\]]/.test(cleaned)) return null;
+  const ascii = domainToASCII(cleaned);
+  if (!ascii || ascii.length > 253) return null;
+  const labels = ascii.split('.');
+  if (labels.length < 2) return null;
+  for (const label of labels) {
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) return null;
+  }
+  const tld = labels[labels.length - 1];
+  if (!/^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/.test(tld)) return null;
+  if (/(?:^|\.)(?:localhost|local|internal)$/.test(ascii)) return null;
+  return ascii;
+}
+
+export type TxtResolver = (host: string) => Promise<string[][]>;
 
 /** Studio de création : publications, affiches, flyers, cartes, présentations (documents). */
 @Injectable()
@@ -282,6 +306,10 @@ export class StudioService {
       publishedAt: design.webPublishedAt?.toISOString() ?? null,
       views: design.webViews ?? 0,
       passwordProtected: Boolean(design.webPasswordHash),
+      domain: design.webDomain ?? null,
+      domainVerified: Boolean(design.webDomain && design.webDomainVerifiedAt),
+      domainTxtHost: design.webDomain ? `_marka.${design.webDomain}` : null,
+      domainTxtValue: design.webDomainToken ?? null,
       dirty: Boolean(
         design.webPublishedAt && design.updatedAt.getTime() > design.webPublishedAt.getTime(),
       ),
@@ -382,6 +410,70 @@ export class StudioService {
     return this.webState(updated);
   }
 
+  /**
+   * Rattache un domaine personnalisé (ou le retire avec null). La preuve de
+   * propriété est un TXT `_marka.<domaine>` portant le jeton renvoyé ici ;
+   * tant qu'elle n'est pas vérifiée, le domaine ne sert rien.
+   */
+  async setWebDomain(designId: string, domain: string | null) {
+    const design = (await this.findActive(designId)) as WebRow;
+    if (domain === null) {
+      const updated = await this.webDesigns().update({
+        where: { id: designId },
+        data: { webDomain: null, webDomainToken: null, webDomainVerifiedAt: null },
+      });
+      return this.webState(updated);
+    }
+    const normalized = normalizeWebDomain(domain);
+    if (!normalized)
+      throw new BadRequestException('Domaine invalide : écrivez par exemple boutique.gn ou www.boutique.gn');
+    if (design.webDomain === normalized) return this.webState(design);
+    const taken = await this.webDesigns().findUnique({
+      where: { webDomain: normalized },
+      select: { id: true },
+    });
+    if (taken) throw new ConflictException('Ce domaine est déjà rattaché à une autre création');
+    const updated = await this.webDesigns().update({
+      where: { id: designId },
+      data: {
+        webDomain: normalized,
+        webDomainToken: `marka-verification=${randomBytes(16).toString('hex')}`,
+        webDomainVerifiedAt: null,
+      },
+    });
+    return this.webState(updated);
+  }
+
+  /** Vérifie le TXT de preuve, borné à 5 secondes, jamais en boucle. */
+  async verifyWebDomain(designId: string, resolver: TxtResolver = resolveTxt) {
+    const design = (await this.findActive(designId)) as WebRow;
+    if (!design.webDomain || !design.webDomainToken)
+      throw new BadRequestException('Rattachez d’abord un domaine');
+    if (design.webDomainVerifiedAt) return this.webState(design);
+    let records: string[][] = [];
+    try {
+      records = await Promise.race([
+        resolver(`_marka.${design.webDomain}`),
+        new Promise<never>((_, reject) => {
+          const timer = setTimeout(() => reject(new Error('dns-timeout')), 5000);
+          timer.unref?.();
+        }),
+      ]);
+    } catch {
+      records = [];
+    }
+    const found = records.some((chunks) => chunks.join('').trim() === design.webDomainToken);
+    if (!found)
+      throw new BadRequestException(
+        `Enregistrement TXT introuvable sur _marka.${design.webDomain} : ajoutez la valeur indiquée chez votre hébergeur DNS, attendez quelques minutes, puis réessayez`,
+      );
+    const updated = await this.webDesigns().update({
+      where: { id: designId },
+      data: { webDomainVerifiedAt: new Date() },
+    });
+    return this.webState(updated);
+  }
+
   private async publishedWebDesign(slug: string): Promise<WebRow> {
     if (!/^[a-z0-9](?:[a-z0-9-]{1,60}[a-z0-9])$/.test(slug))
       throw new NotFoundException('Site introuvable');
@@ -424,6 +516,36 @@ export class StudioService {
   async lockedWebHtml(slug: string): Promise<string> {
     const design = await this.publishedWebDesign(slug);
     return buildDesignSiteLockHtml(design.name, true);
+  }
+
+  /** Création publiée et domaine prouvé pour ce nom d'hôte, sinon 404. */
+  private async publishedWebDesignByDomain(host: string): Promise<WebRow> {
+    const domain = normalizeWebDomain((host ?? '').split(':')[0]);
+    if (!domain) throw new NotFoundException('Site introuvable');
+    const design = await this.webDesigns().findUnique({ where: { webDomain: domain } });
+    if (
+      !design || design.deletedAt || !design.webPublishedAt || !design.webDoc ||
+      !design.webSlug || !design.webDomainVerifiedAt
+    )
+      throw new NotFoundException('Site introuvable');
+    return design;
+  }
+
+  /** Page publique servie sous le domaine personnalisé vérifié. */
+  async publicWebHtmlByDomain(host: string, cookieHeader = '') {
+    const design = await this.publishedWebDesignByDomain(host);
+    const match = new RegExp(`(?:^|;\\s*)marka_site_${design.webSlug!.replace(/-/g, '\\-')}=([a-f0-9]{64})`).exec(cookieHeader);
+    return { slug: design.webSlug!, html: await this.publicWebHtml(design.webSlug!, match?.[1]) };
+  }
+
+  async unlockWebByDomain(host: string, password: string) {
+    const design = await this.publishedWebDesignByDomain(host);
+    return { slug: design.webSlug!, token: await this.unlockWeb(design.webSlug!, password) };
+  }
+
+  async lockedWebHtmlByDomain(host: string) {
+    const design = await this.publishedWebDesignByDomain(host);
+    return this.lockedWebHtml(design.webSlug!);
   }
 
   /** Suppression douce : la création part à la corbeille, restaurable. */

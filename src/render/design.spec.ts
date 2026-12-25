@@ -154,6 +154,279 @@ describe('rendu serveur des créations du Studio', () => {
     expect(designDocSchema.safeParse(bad).success).toBe(false);
   });
 
+  it('transparence et fusion importées du PDF : bornées, rendues, page tramée', () => {
+    const imported = doc();
+    imported.pages[0].elements = [
+      {
+        id: 'veil', type: 'shape', shape: 'rect', x: 0, y: 0, width: 1080, height: 400,
+        rotation: 0, opacity: 0.4, blend: 'multiply', fill: { type: 'solid', color: '#0f766e' },
+      },
+      text({ opacity: 0.5, blend: 'multiply' }),
+    ];
+    expect(designDocSchema.safeParse(imported).success).toBe(true);
+    const svg = renderDesignPage(imported, 0);
+    expect(svg).toContain('opacity="0.4"');
+    expect(svg).toContain('opacity="0.5"');
+    expect(svg).toContain('style="mix-blend-mode:multiply"');
+    // Le PDF vectoriel ne reproduit pas la fusion : la page est tramée.
+    expect(pageNeedsRaster(imported.pages[0])).toBe(true);
+    const badOpacity = doc();
+    badOpacity.pages[0].elements[0].opacity = 1.4;
+    expect(designDocSchema.safeParse(badOpacity).success).toBe(false);
+    const badBlend = doc();
+    (badBlend.pages[0].elements[0] as { blend?: string }).blend = 'vivid';
+    expect(designDocSchema.safeParse(badBlend).success).toBe(false);
+  });
+
+  it('motif tuilé importé du PDF : borné, rendu en tuile, page tramée', () => {
+    const imported = doc();
+    imported.pages[0].background = {
+      type: 'pattern', tileWidth: 108, tileHeight: 108,
+      shapes: [
+        { kind: 'rect', x: 0, y: 0, width: 108, height: 108, color: '#faf5e6', opacity: 1 },
+        { kind: 'rect', x: 32.4, y: 32.4, width: 43.2, height: 43.2, color: '#0f756e', opacity: 1 },
+        { kind: 'polygon', x: 0, y: 0, width: 108, height: 108, points: [[0, 0], [108, 108]], color: null, strokeColor: '#f59e00', strokeWidth: 8.1 },
+      ],
+    };
+    expect(designDocSchema.safeParse(imported).success).toBe(true);
+    const svg = renderDesignPage(imported, 0);
+    expect(svg).toContain('<pattern id=');
+    expect(svg).toContain('patternUnits="userSpaceOnUse"');
+    expect(svg).toContain('fill="#0f756e"');
+    expect(svgToPng(svg, { size: 540 }).subarray(1, 4).toString()).toBe('PNG');
+    // Le PDF vectoriel ne reproduit pas la tuile : la page est tramée.
+    expect(pageNeedsRaster(imported.pages[0])).toBe(true);
+    const tooMany = doc();
+    tooMany.pages[0].background = {
+      type: 'pattern', tileWidth: 10, tileHeight: 10,
+      shapes: Array.from({ length: 257 }, () => ({ kind: 'rect' as const, x: 0, y: 0, width: 2, height: 2, color: '#000000' })),
+    };
+    expect(designDocSchema.safeParse(tooMany).success).toBe(false);
+    // Tuile riche importée du PDF : 256 formes acceptées et rendues.
+    const rich = doc();
+    rich.pages[0].background = {
+      type: 'pattern', tileWidth: 80, tileHeight: 80,
+      shapes: Array.from({ length: 256 }, (_, i) => ({
+        kind: 'rect' as const, x: (i % 16) * 5, y: Math.floor(i / 16) * 5,
+        width: 4, height: 4, color: i % 2 ? '#f2bf4d' : '#0d734d',
+      })),
+    };
+    expect(designDocSchema.safeParse(rich).success).toBe(true);
+    expect(renderDesignPage(rich, 0).match(/<rect/g)?.length).toBeGreaterThanOrEqual(256);
+    // Budget de sommets dépassé : refusé même sous les 256 formes.
+    const tooRich = doc();
+    tooRich.pages[0].background = {
+      type: 'pattern', tileWidth: 80, tileHeight: 80,
+      shapes: Array.from({ length: 200 }, () => ({
+        kind: 'polygon' as const, x: 0, y: 0, width: 10, height: 10,
+        points: Array.from({ length: 24 }, (_, i) => [i, i] as [number, number]),
+        color: '#0d734d',
+      })),
+    };
+    expect(designDocSchema.safeParse(tooRich).success).toBe(false);
+    const badColor = doc();
+    badColor.pages[0].background = {
+      type: 'pattern', tileWidth: 10, tileHeight: 10,
+      shapes: [{ kind: 'rect', x: 0, y: 0, width: 2, height: 2, color: 'rouge' }],
+    };
+    expect(designDocSchema.safeParse(badColor).success).toBe(false);
+    // Motif tourné et en miroir, repris d'une matrice PDF tournée.
+    const rotated = doc();
+    rotated.pages[0].background = {
+      type: 'pattern', tileWidth: 60, tileHeight: 40, rotation: -30, flip: true,
+      shapes: [{ kind: 'rect', x: 0, y: 0, width: 20, height: 10, color: '#0f756e' }],
+    };
+    expect(designDocSchema.safeParse(rotated).success).toBe(true);
+    expect(renderDesignPage(rotated, 0)).toContain('patternTransform="rotate(-30) scale(1 -1)"');
+    const badRotation = doc();
+    badRotation.pages[0].background = {
+      type: 'pattern', tileWidth: 10, tileHeight: 10, rotation: 181,
+      shapes: [{ kind: 'rect', x: 0, y: 0, width: 2, height: 2, color: '#000000' }],
+    };
+    expect(designDocSchema.safeParse(badRotation).success).toBe(false);
+    // Motif cisaillé, repris d'une matrice PDF aux axes non orthogonaux.
+    const sheared = doc();
+    sheared.pages[0].background = {
+      type: 'pattern', tileWidth: 80, tileHeight: 40, skew: -0.5,
+      shapes: [{ kind: 'rect', x: 0, y: 0, width: 20, height: 10, color: '#0f756e' }],
+    };
+    expect(designDocSchema.safeParse(sheared).success).toBe(true);
+    expect(renderDesignPage(sheared, 0)).toContain(
+      'patternTransform="rotate(0) matrix(1 0 -0.5 1 0 0)"',
+    );
+    expect(pageNeedsRaster(sheared.pages[0])).toBe(true);
+    // Motif aux axes presque parallèles importé du PDF : tuile fine et
+    // inclinaison forte, rendus et tramés comme les autres motifs.
+    const nearParallel = doc();
+    nearParallel.pages[0].background = {
+      type: 'pattern', tileWidth: 80, tileHeight: 0.5, skew: 14,
+      shapes: [{ kind: 'rect', x: 0, y: 0, width: 20, height: 0.4, color: '#0f756e' }],
+    };
+    expect(designDocSchema.safeParse(nearParallel).success).toBe(true);
+    expect(renderDesignPage(nearParallel, 0)).toContain(
+      'patternTransform="rotate(0) matrix(1 0 14 1 0 0)"',
+    );
+    expect(svgToPng(renderDesignPage(nearParallel, 0), { size: 270 }).subarray(1, 4).toString()).toBe('PNG');
+    const badSkew = doc();
+    badSkew.pages[0].background = {
+      type: 'pattern', tileWidth: 10, tileHeight: 10, skew: 20.5,
+      shapes: [{ kind: 'rect', x: 0, y: 0, width: 2, height: 2, color: '#000000' }],
+    };
+    expect(designDocSchema.safeParse(badSkew).success).toBe(false);
+    const badTile = doc();
+    badTile.pages[0].background = {
+      type: 'pattern', tileWidth: 80, tileHeight: 0.05,
+      shapes: [{ kind: 'rect', x: 0, y: 0, width: 2, height: 2, color: '#000000' }],
+    };
+    expect(designDocSchema.safeParse(badTile).success).toBe(false);
+  });
+
+it('modèle 3D OBJ importé : source model3d bornée, rendue et tramée aux exports', () => {
+    const imported = doc();
+    imported.pages[0].elements = [{
+      id: 'modele', type: 'svg', source: 'model3d', x: 140, y: 140, width: 800, height: 800,
+      rotation: 0, opacity: 1,
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800"><polygon points="100,700 400,100 700,700" fill="#0d6b5c" stroke="#0d6b5c" stroke-width="1" stroke-linejoin="round"/></svg>',
+    }];
+    expect(designDocSchema.safeParse(imported).success).toBe(true);
+    const svg = renderDesignPage(imported, 0);
+    expect(svg).toContain('<polygon');
+    expect(svg).toContain('fill="#0d6b5c"');
+    expect(svgToPng(svg, { size: 540 }).subarray(1, 4).toString()).toBe('PNG');
+    const badSource = doc();
+    badSource.pages[0].elements = [{
+      id: 'modele', type: 'svg', source: 'inconnu' as never, x: 0, y: 0, width: 10, height: 10,
+      rotation: 0, opacity: 1, svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    }];
+    expect(designDocSchema.safeParse(badSource).success).toBe(false);
+  });
+
+  it('bibliothèque 3D Marka : source library3d bornée, rendue et tramée aux exports', () => {
+    const placed = doc();
+    placed.pages[0].elements = [{
+      id: 'sphere', type: 'svg', source: 'library3d', x: 140, y: 140, width: 800, height: 800,
+      rotation: 0, opacity: 1,
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800"><polygon points="100,700 400,100 700,700" fill="#0d734d" stroke="#0d734d" stroke-width="1" stroke-linejoin="round"/><polygon points="100,700 700,700 400,100" fill="#e68c0d" stroke="#e68c0d" stroke-width="1" stroke-linejoin="round"/></svg>',
+    }];
+    expect(designDocSchema.safeParse(placed).success).toBe(true);
+    const svg = renderDesignPage(placed, 0);
+    expect(svg).toContain('fill="#0d734d"');
+    expect(svg).toContain('fill="#e68c0d"');
+    expect(svgToPng(svg, { size: 540 }).subarray(1, 4).toString()).toBe('PNG');
+  });
+
+  it('découpe importée du PDF : bornée, rendue en clipPath côté serveur', () => {
+    const imported = doc();
+    imported.pages[0].elements = [{
+      id: 'photo', type: 'shape', shape: 'rect', x: 100, y: 100, width: 400, height: 300,
+      rotation: 0, opacity: 1, fill: { type: 'solid', color: '#0d734d' },
+      clips: [
+        { paths: [[[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]] },
+        { paths: [[[0, 0], [1, 0], [1, 1], [0, 1]], [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6]]], evenOdd: true },
+      ],
+    }];
+    expect(designDocSchema.safeParse(imported).success).toBe(true);
+    const svg = renderDesignPage(imported, 0);
+    expect(svg).toContain('<clipPath id="sphoto-clip0"><path d="M200 0L400 150L200 300L0 150Z"/></clipPath>');
+    expect(svg).toContain('clip-rule="evenodd"');
+    expect(svg).toContain('clip-path="url(#sphoto-clip1)"');
+    expect(svgToPng(svg, { size: 540 }).subarray(1, 4).toString()).toBe('PNG');
+    // Le PDF vectoriel ne reproduit pas la découpe : la page est tramée.
+    expect(pageNeedsRaster(imported.pages[0])).toBe(true);
+    const tooMany = doc();
+    tooMany.pages[0].elements = [{
+      id: 'photo', type: 'shape', shape: 'rect', x: 0, y: 0, width: 10, height: 10,
+      rotation: 0, opacity: 1, fill: { type: 'solid', color: '#0d734d' },
+      clips: Array.from({ length: 5 }, () => ({ paths: [[[0, 0], [1, 0], [1, 1]] as [number, number][]] })),
+    }];
+    expect(designDocSchema.safeParse(tooMany).success).toBe(false);
+    const outside = doc();
+    outside.pages[0].elements = [{
+      id: 'photo', type: 'shape', shape: 'rect', x: 0, y: 0, width: 10, height: 10,
+      rotation: 0, opacity: 1, fill: { type: 'solid', color: '#0d734d' },
+      clips: [{ paths: [[[0, 0], [3.5, 0], [1, 1]]] }],
+    }];
+    expect(designDocSchema.safeParse(outside).success).toBe(false);
+  });
+
+  it('tracé libre importé du PDF : borné, rendu fermé et ouvert côté serveur', () => {
+    const imported = doc();
+    imported.pages[0].elements = [
+      {
+        id: 'blob', type: 'shape', shape: 'polygon', x: 100, y: 110, width: 200, height: 180,
+        rotation: 0, opacity: 1, fill: { type: 'solid', color: '#0f7359' },
+        points: [[0, 0.5], [0.5, 0], [1, 0.5], [0.5, 1]],
+      },
+      {
+        id: 'trait', type: 'shape', shape: 'polygon', x: 80, y: 451, width: 560, height: 49,
+        rotation: 0, opacity: 1, fill: { type: 'none' }, open: true,
+        stroke: { color: '#e68c00', width: 8, dash: 'solid' },
+        points: [[0, 0.5963], [0.4464, 0.5448], [1, 0.1]],
+      },
+    ];
+    expect(designDocSchema.safeParse(imported).success).toBe(true);
+    const svg = renderDesignPage(imported, 0);
+    expect(svg).toContain('<polygon points="0,90 100,0 200,90 100,180"');
+    expect(svg).toContain('<polyline points="0,29.22 249.98,26.7 560,4.9"');
+    expect(svg).toContain('stroke="#e68c00"');
+    expect(svgToPng(svg, { size: 540 }).subarray(1, 4).toString()).toBe('PNG');
+    const tooMany = doc();
+    tooMany.pages[0].elements = [{
+      id: 'blob', type: 'shape', shape: 'polygon', x: 0, y: 0, width: 10, height: 10,
+      rotation: 0, opacity: 1, fill: { type: 'solid', color: '#0f7359' },
+      points: Array.from({ length: 241 }, () => [0, 0] as [number, number]),
+    }];
+    expect(designDocSchema.safeParse(tooMany).success).toBe(false);
+    const outside = doc();
+    outside.pages[0].elements = [{
+      id: 'blob', type: 'shape', shape: 'polygon', x: 0, y: 0, width: 10, height: 10,
+      rotation: 0, opacity: 1, fill: { type: 'solid', color: '#0f7359' },
+      points: [[0, 0], [1.2, 0.5]],
+    }];
+    expect(designDocSchema.safeParse(outside).success).toBe(false);
+  });
+
+  it('image détourée par masque PDF (PNG alpha) : acceptée et rendue aux exports', () => {
+    // PNG 2x1 RGBA : pixel rouge transparent, pixel vert opaque, comme le
+    // compose l'import PDF depuis un masque SMask.
+    const alphaPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEElEQVR4nGP4zwAE/xn+AwAL/QL+6O7ISQAAAABJRU5ErkJggg==';
+    const imported = doc();
+    const photo = imported.pages[0].elements.find((el) => el.type === 'image');
+    if (!photo || photo.type !== 'image') throw new Error('photo absente');
+    photo.src = alphaPng;
+    photo.naturalWidth = 2;
+    photo.naturalHeight = 1;
+    photo.mask = 'none';
+    expect(designDocSchema.safeParse(imported).success).toBe(true);
+    const svg = renderDesignPage(imported, 0);
+    expect(svg).toContain(alphaPng);
+    expect(svgToPng(svg, { size: 540 }).subarray(1, 4).toString()).toBe('PNG');
+    const bad = doc();
+    const badPhoto = bad.pages[0].elements.find((el) => el.type === 'image');
+    if (!badPhoto || badPhoto.type !== 'image') throw new Error('photo absente');
+    badPhoto.src = 'data:image/webp;base64,AAAA';
+    expect(designDocSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it('image masquée par couleur PDF (PNG alpha) : acceptée et rendue aux exports', () => {
+    // PNG 4x1 RGBA : blancs transparents, rouge opaque, comme le compose
+    // l'import PDF depuis un masque de couleur /Mask ou un masque explicite.
+    const maskedPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAYAAAD5PA/NAAAAF0lEQVR4nGP4//8/w69fvxj+MzD8B7EBYwgK5xm8k4cAAAAASUVORK5CYII=';
+    const imported = doc();
+    const photo = imported.pages[0].elements.find((el) => el.type === 'image');
+    if (!photo || photo.type !== 'image') throw new Error('photo absente');
+    photo.src = maskedPng;
+    photo.naturalWidth = 4;
+    photo.naturalHeight = 1;
+    photo.mask = 'none';
+    expect(designDocSchema.safeParse(imported).success).toBe(true);
+    const svg = renderDesignPage(imported, 0);
+    expect(svg).toContain(maskedPng);
+    expect(svgToPng(svg, { size: 540 }).subarray(1, 4).toString()).toBe('PNG');
+  });
+
   it('convertit le texte en tracés, y compris en arc', () => {
     const svg = renderDesignPage(doc(), 0);
     expect(svg).not.toContain('<text');
