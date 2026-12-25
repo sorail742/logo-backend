@@ -38,6 +38,7 @@ import {
   SetWebPasswordDto,
   StudioPresenceDto,
   StudioTranslateDto,
+  VideoPlanStudioDesignDto,
   StudioWritingDto,
   UpdateStudioDesignDto,
 } from './studio.dto';
@@ -334,6 +335,15 @@ export class StudioController {
     const state = await this.studio.setWebPassword(sdid, dto.password);
     await this.audit.log(projectEvent(ws.projectId!, user.id, 'studio.website.password', { protected: state.passwordProtected }));
     return state;
+  }
+
+  @Post('studio-designs/:sdid/video-plan')
+  @WorkspaceAccess('EDITOR', { download: true })
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  async videoPlan(@Param('sdid', ParseUUIDPipe) sdid: string, @Body() dto: VideoPlanStudioDesignDto) {
+    return this.studio.videoPlan(sdid, dto);
   }
 
   @Post('studio-designs/:sdid/export')
