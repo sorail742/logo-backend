@@ -538,15 +538,15 @@ export function pageDuration(page: DesignPage): number {
   return 5;
 }
 
-/** Police importée façon Canva, incluse : TTF, OTF ou WOFF vérifié par signature et analyse réelle. */
+/** Police importée façon Canva, incluse : TTF, OTF, WOFF ou WOFF2 vérifié par signature et analyse réelle. */
 export const customFontSchema = z.object({
   id: z.string().regex(/^[\w-]{1,40}$/),
   name: z.string().trim().min(1).max(80),
-  format: z.enum(['ttf', 'otf', 'woff']),
+  format: z.enum(['ttf', 'otf', 'woff', 'woff2']),
   src: z
     .string()
     .max(MAX_CUSTOM_FONT_BYTES * 1.4)
-    .regex(/^data:font\/(ttf|otf|woff);base64,[A-Za-z0-9+/=]+$/, 'Police attendue en TTF, OTF ou WOFF intégré'),
+    .regex(/^data:font\/(ttf|otf|woff2?);base64,[A-Za-z0-9+/=]+$/, 'Police attendue en TTF, OTF, WOFF ou WOFF2 intégré'),
 }).refine((font) => parseCustomFont(font.src)?.format === font.format, 'Fichier de police illisible ou format incohérent');
 export type CustomFont = z.infer<typeof customFontSchema>;
 

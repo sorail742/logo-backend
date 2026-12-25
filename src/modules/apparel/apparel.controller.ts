@@ -30,6 +30,7 @@ import {
   ApproveProofDto,
   CheckDesignDto,
   CreateApparelDesignDto,
+  JerseySheetDto,
   PrintShopDto,
   ProofDto,
   RosterImportDto,
@@ -70,6 +71,16 @@ export class ApparelController {
   @WorkspaceAccess('EDITOR')
   create(@Param('pid', ParseUUIDPipe) pid: string, @Body() dto: CreateApparelDesignDto) {
     return this.apparel.createDesign(pid, dto);
+  }
+
+  /** Planche maillots : validation et mise en page noms/numéros, tailles réelles en mm. */
+  @Post('projects/:pid/apparel/jersey-sheet/validate')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @WorkspaceAccess('EDITOR')
+  @HttpCode(HttpStatus.OK)
+  jerseySheet(@Param('pid', ParseUUIDPipe) _pid: string, @Body() dto: JerseySheetDto) {
+    return this.apparel.jerseySheet(dto);
   }
 
   @Get('projects/:pid/apparel-designs')

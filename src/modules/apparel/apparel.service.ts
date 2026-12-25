@@ -30,6 +30,7 @@ import {
   AdminTemplateDto,
   CreateApparelDesignDto,
   DesignElementDto,
+  JerseySheetDto,
   PrintShopDto,
   RosterEntryDto,
   UpdateApparelDesignDto,
@@ -43,6 +44,11 @@ import {
   toRulePresetDto,
   toTemplateDto,
 } from './apparel.presenter';
+import {
+  layoutJerseySheet,
+  type JerseySheetSize,
+  type JerseyStyleId,
+} from './jersey-sheet';
 
 const DESIGN_INCLUDE = {
   template: { select: { id: true, name: true, category: true } },
@@ -61,6 +67,25 @@ export class ApparelService {
     private readonly audit: AuditService,
     private readonly config: ConfigService,
   ) {}
+
+  // ─── Planches maillots ───
+
+  /**
+   * Validation et mise en page d'une planche noms/numéros (papier blanc A4/A3, miroir presse).
+   * Calcul pur borné, sans écriture : le front trace le SVG aux positions retournées.
+   */
+  jerseySheet(dto: JerseySheetDto) {
+    return layoutJerseySheet({
+      players: dto.players.map((p) => ({ name: (p.name ?? '').toUpperCase(), number: p.number })),
+      styleId: dto.styleId as JerseyStyleId,
+      fillColor: dto.fillColor,
+      outlineColor: dto.outlineColor,
+      numberHeightCm: dto.numberHeightCm,
+      sheet: dto.sheet as JerseySheetSize,
+      mirror: dto.mirror,
+      nameArc: dto.nameArc,
+    });
+  }
 
   // ─── Supports et préréglages ───
 

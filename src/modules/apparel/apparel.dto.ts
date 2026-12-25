@@ -406,3 +406,70 @@ export class AdminRulePresetDto {
   @ApiProperty() @Transform(normalizeName) @IsString() @Length(1, 120) name: string;
   @ApiProperty({ description: 'Voir PresetRules' }) @IsObject() rules: Record<string, unknown>;
 }
+
+// ─── Planches maillots : noms et numéros sur papier blanc (miroir presse) ───
+
+export class JerseyPlayerDto {
+  @ApiPropertyOptional({ example: 'KEITA' })
+  @Transform(normalizeOptionalName)
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  @Matches(/^[\p{L}0-9 .'-]*$/u)
+  name?: string;
+
+  @ApiProperty({ example: '10' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Matches(/^[0-9]{1,3}$/)
+  number: string;
+}
+
+export class JerseySheetDto {
+  @ApiProperty({ type: [JerseyPlayerDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(60)
+  @ValidateNested({ each: true })
+  @Type(() => JerseyPlayerDto)
+  players: JerseyPlayerDto[];
+
+  @ApiProperty({ example: 'contour-double-bloc' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsString()
+  @Matches(
+    /^(contour-double-bloc|contour-double-arrondi|bloc-angulaire|varsity|serif-elegant|italique-vitesse|neon-contour|degrade-flamme|metal-dore|halftone|lignes-geometriques|plein-classique)$/,
+  )
+  styleId: string;
+
+  @ApiProperty({ example: '#ffffff' })
+  @Transform(normalizeHex)
+  @Matches(HEX)
+  fillColor: string;
+
+  @ApiProperty({ example: '#0b3d91' })
+  @Transform(normalizeHex)
+  @Matches(HEX)
+  outlineColor: string;
+
+  @ApiProperty({ example: 25, description: 'Hauteur réelle du numéro, en centimètres' })
+  @IsNumber()
+  @Min(8)
+  @Max(35)
+  numberHeightCm: number;
+
+  @ApiProperty({ enum: ['A4', 'A3'] })
+  @Transform(normalizeEnum)
+  @Matches(/^(A4|A3)$/)
+  sheet: string;
+
+  @ApiProperty({ description: 'Miroir pour presse à chaud (défaut front : activé)' })
+  @IsBoolean()
+  mirror: boolean;
+
+  @ApiProperty({ description: 'Nom en arc au-dessus du numéro' })
+  @IsBoolean()
+  nameArc: boolean;
+}

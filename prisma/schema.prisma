@@ -451,6 +451,8 @@ model StudioDesign {
   webPublishedAt DateTime?
   webDoc         Json?
   webViews       Int       @default(0)
+  /// Mot de passe du site publié : empreinte scrypt seulement, jamais le mot en clair.
+  webPasswordHash String?
   deletedAt   DateTime? // corbeille : suppression douce, restaurable (undelete)
   createdById String?
   createdAt   DateTime @default(now())

@@ -373,6 +373,8 @@ describe('Studio — demande d’export', () => {
           cropMarks: false,
           includeNotes: true,
           quality: 70,
+          gifSeconds: 2,
+          gifSide: 720,
         },
       }),
     );
@@ -413,5 +415,30 @@ describe('Studio — site web depuis la création', () => {
     expect(off).toMatchObject({ published: false, slug: state.slug });
     await expect(service.publicWebHtml(state.slug!)).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.publicWebHtml('../etc')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('mot de passe : verrouille, ouvre avec le bon mot, invalide au changement', async () => {
+    const { service } = makeService();
+    const design = await createDesign(service);
+    const state = await service.publishWeb(design.id);
+    expect(state.passwordProtected).toBe(false);
+    const locked = await service.setWebPassword(design.id, 'conakry2026');
+    expect(locked.passwordProtected).toBe(true);
+    const lockHtml = await service.publicWebHtml(state.slug!);
+    expect(lockHtml).toContain('Site protégé');
+    expect(lockHtml).not.toContain('<svg');
+    expect((await service.webStatus(design.id)).views).toBe(0);
+    expect(await service.unlockWeb(state.slug!, 'mauvais')).toBeNull();
+    const token = await service.unlockWeb(state.slug!, 'conakry2026');
+    expect(token).toMatch(/^[a-f0-9]{64}$/);
+    const html = await service.publicWebHtml(state.slug!, token!);
+    expect(html).toContain('<title>Affiche</title>');
+    expect((await service.webStatus(design.id)).views).toBe(1);
+    await service.setWebPassword(design.id, 'autre-mot');
+    expect(await service.publicWebHtml(state.slug!, token!)).toContain('Site protégé');
+    const open = await service.setWebPassword(design.id, null);
+    expect(open.passwordProtected).toBe(false);
+    expect(await service.publicWebHtml(state.slug!)).toContain('<title>Affiche</title>');
+    await expect(service.setWebPassword(design.id, 'abc')).rejects.toThrow();
   });
 });

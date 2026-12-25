@@ -51,6 +51,8 @@ export const PROJECT_ACTIONS = {
   'studio.translate': () => 'a traduit des textes dans le Studio',
   'studio.website.publish': (after) => `a publié le site web de sa création (/creation/${text(after.slug)})`,
   'studio.website.unpublish': () => 'a dépublié le site web de sa création',
+  'studio.website.password': (after) =>
+    after.protected ? 'a protégé le site web de sa création par mot de passe' : 'a retiré le mot de passe du site web de sa création',
   'site.create': () => 'a créé le site web',
   'site.publish': (after) => `a publié le site web (/site/${text(after.slug)})`,
   'site.unpublish': () => 'a dépublié le site web',
