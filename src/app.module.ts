@@ -20,6 +20,7 @@ import { LogosModule } from './modules/logos/logos.module';
 import { GenerationRunnerModule } from './modules/jobs/generation-runner.module';
 import { NamesModule } from './modules/names/names.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { PlannerModule } from './modules/planner/planner.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { SignaturesModule } from './modules/signatures/signatures.module';
 import { SlogansModule } from './modules/slogans/slogans.module';
@@ -54,6 +55,7 @@ import { WorkspacesModule } from './modules/workspaces/workspaces.module';
     BrandKitsModule,
     CommentsModule,
     StudioModule,
+    PlannerModule,
     LibraryModule,
     BillingModule,
     NotificationsModule,

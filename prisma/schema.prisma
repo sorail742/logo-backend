@@ -284,6 +284,7 @@ model Project {
   brandKits      BrandKit[]
   apparelDesigns ApparelDesign[]
   studioDesigns  StudioDesign[]
+  scheduledPosts ScheduledPost[]
   website        Website?
   jobs           GenerationJob[]
   comments       Comment[]
@@ -445,14 +446,41 @@ model StudioDesign {
   doc         Json // DesignDoc validé (render/design-doc.ts)
   thumbnail   String? // aperçu PNG en data URL, produit par l'éditeur
   isFavorite  Boolean  @default(false)
+  /// Site web depuis le Studio : adresse publique /creation/<webSlug>, instantané publié.
+  webSlug        String?   @unique
+  webPublishedAt DateTime?
+  webDoc         Json?
+  webViews       Int       @default(0)
   deletedAt   DateTime? // corbeille : suppression douce, restaurable (undelete)
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   versions    StudioDesignVersion[]
+  scheduledPosts ScheduledPost[]
 
   @@index([projectId, updatedAt])
+}
+
+// Publication planifiée depuis le Studio : création, réseau, date, légende.
+// Marka ne publie pas à la place de l'utilisateur (aucun compte connecté) :
+// à l'heure dite elle devient « à publier », puis il la marque publiée.
+model ScheduledPost {
+  id          String    @id @default(uuid())
+  projectId   String
+  designId    String
+  channel     String // FACEBOOK, INSTAGRAM, WHATSAPP, TIKTOK, PINTEREST, LINKEDIN, X
+  caption     String    @default("")
+  scheduledAt DateTime
+  status      String    @default("PLANNED") // PLANNED, PUBLISHED, CANCELLED
+  publishedAt DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  design      StudioDesign @relation(fields: [designId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, scheduledAt])
 }
 
 // Instantané d'une création du Studio, pris avant chaque sauvegarde qui

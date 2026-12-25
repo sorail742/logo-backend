@@ -6,6 +6,7 @@ import {
   FavoriteStudioDesignDto,
   GenerateStudioImagesDto,
   ListStudioDesignsDto,
+  StudioPresenceDto,
   StudioTranslateDto,
   StudioWritingDto,
   UpdateStudioDesignDto,
@@ -227,5 +228,41 @@ describe('corbeille, favori, traduction', () => {
     ]) {
       expect(await validate(plainToInstance(StudioTranslateDto, patch))).not.toHaveLength(0);
     }
+  });
+});
+
+describe('présence temps réel', () => {
+  it('accepte un battement borné, curseur absent ou nul compris', async () => {
+    for (const patch of [
+      { sessionId: 'session-1', pageIndex: 0 },
+      { sessionId: 'session-1', pageIndex: 999, cursor: null, selectionCount: 500 },
+      { sessionId: 'abc-1234', pageIndex: 2, cursor: { x: -2_000, y: 20_000 } },
+    ]) {
+      expect(await validate(plainToInstance(StudioPresenceDto, patch))).toHaveLength(0);
+    }
+  });
+
+  it('refuse session, page, curseur et sélection hors bornes', async () => {
+    for (const patch of [
+      { sessionId: 'court', pageIndex: 0 },
+      { sessionId: 'session avec espaces', pageIndex: 0 },
+      { sessionId: 'session-1', pageIndex: 1_000 },
+      { sessionId: 'session-1', pageIndex: 1.5 },
+      { sessionId: 'session-1', pageIndex: 0, cursor: { x: 20_001, y: 0 } },
+      { sessionId: 'session-1', pageIndex: 0, cursor: { x: '10', y: 0 } },
+      { sessionId: 'session-1', pageIndex: 0, selectionCount: 501 },
+    ]) {
+      expect(await validate(plainToInstance(StudioPresenceDto, patch))).not.toHaveLength(0);
+    }
+  });
+
+  it('sessionId optionnel et borné sur la sauvegarde', async () => {
+    expect(await validate(plainToInstance(UpdateStudioDesignDto, {}))).toHaveLength(0);
+    expect(
+      await validate(plainToInstance(UpdateStudioDesignDto, { sessionId: 'session-1' })),
+    ).toHaveLength(0);
+    expect(
+      await validate(plainToInstance(UpdateStudioDesignDto, { sessionId: 'x' })),
+    ).not.toHaveLength(0);
   });
 });

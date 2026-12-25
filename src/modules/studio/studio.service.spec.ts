@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { MAX_STUDIO_VERSIONS, StudioService } from './studio.service';
 
 // Faux Prisma en mémoire : assez fidèle pour les requêtes du service
@@ -14,7 +14,10 @@ function makeService() {
 
   const prisma = {
     studioDesign: {
-      findUnique: async ({ where }: { where: { id: string } }) => designs.get(where.id) ?? null,
+      findUnique: async ({ where }: { where: { id?: string; webSlug?: string } }) =>
+        where.webSlug
+          ? ([...designs.values()].find((d) => d.webSlug === where.webSlug) ?? null)
+          : (designs.get(where.id!) ?? null),
       findMany: async ({ where, take }: { where: Record<string, unknown>; take?: number }) =>
         [...designs.values()]
           .filter((d) => d.projectId === where.projectId)
@@ -42,8 +45,26 @@ function makeService() {
       },
       update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
         const row = designs.get(where.id)!;
-        Object.assign(row, data, { updatedAt: tick() });
+        const patch = { ...data };
+        const inc = patch.webViews as { increment?: number } | undefined;
+        if (inc && typeof inc === 'object') patch.webViews = ((row.webViews as number) ?? 0) + (inc.increment ?? 0);
+        Object.assign(row, patch, { updatedAt: tick() });
         return row;
+      },
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id: string; updatedAt?: Date; deletedAt?: null };
+        data: Record<string, unknown>;
+      }) => {
+        const row = designs.get(where.id);
+        if (!row || row.deletedAt) return { count: 0 };
+        if (where.updatedAt && row.updatedAt?.getTime() !== where.updatedAt.getTime()) {
+          return { count: 0 };
+        }
+        Object.assign(row, data, { updatedAt: tick() });
+        return { count: 1 };
       },
     },
     studioDesignVersion: {
@@ -101,6 +122,42 @@ async function createDesign(service: StudioService, name = 'Affiche') {
     { name, format: 'flyer-a4', doc: docNamed('v1') },
   );
 }
+
+describe('Studio — co-édition, sauvegarde sur version de base', () => {
+  it('base à jour : sauvegarde acceptée, nouvelle version renvoyée', async () => {
+    const { service } = makeService();
+    const design = await createDesign(service);
+    const saved = await service.update(design.id, {
+      doc: docNamed('v2'),
+      baseUpdatedAt: design.updatedAt.toISOString(),
+    });
+    expect(saved.updatedAt.getTime()).toBeGreaterThan(design.updatedAt.getTime());
+    const fresh = await service.get(design.id);
+    expect((fresh.doc as ReturnType<typeof docNamed>).pages[0].name).toBe('v2');
+  });
+
+  it('base dépassée : 409 sans écraser la version de l’autre membre', async () => {
+    const { service } = makeService();
+    const design = await createDesign(service);
+    const base = design.updatedAt.toISOString();
+    // Un autre membre enregistre d’abord, sur la même base.
+    await service.update(design.id, { doc: docNamed('autre membre'), baseUpdatedAt: base });
+    await expect(
+      service.update(design.id, { doc: docNamed('écrasement'), baseUpdatedAt: base }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    const fresh = await service.get(design.id);
+    expect((fresh.doc as ReturnType<typeof docNamed>).pages[0].name).toBe('autre membre');
+  });
+
+  it('sans base déclarée : sauvegarde inchangée (anciens clients)', async () => {
+    const { service } = makeService();
+    const design = await createDesign(service);
+    await service.update(design.id, { doc: docNamed('v2') });
+    await service.update(design.id, { doc: docNamed('v3') });
+    const fresh = await service.get(design.id);
+    expect((fresh.doc as ReturnType<typeof docNamed>).pages[0].name).toBe('v3');
+  });
+});
 
 describe('Studio — historique des versions', () => {
   it('snapshot de l’ancien document à chaque sauvegarde qui le change', async () => {
@@ -336,5 +393,25 @@ describe('Studio — demande d’export', () => {
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('Studio — site web depuis la création', () => {
+  it('publie, sert la page publique, compte les vues, dépublie', async () => {
+    const { service } = makeService();
+    const design = await createDesign(service);
+    expect(await service.webStatus(design.id)).toMatchObject({ published: false, slug: null, views: 0 });
+    const state = await service.publishWeb(design.id);
+    expect(state.published).toBe(true);
+    expect(state.slug).toMatch(/^affiche-[0-9a-f]{8}$/);
+    const html = await service.publicWebHtml(state.slug!);
+    expect(html).toContain('<title>Affiche</title>');
+    expect((await service.webStatus(design.id)).views).toBe(1);
+    const again = await service.publishWeb(design.id);
+    expect(again.slug).toBe(state.slug);
+    const off = await service.unpublishWeb(design.id);
+    expect(off).toMatchObject({ published: false, slug: state.slug });
+    await expect(service.publicWebHtml(state.slug!)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.publicWebHtml('../etc')).rejects.toBeInstanceOf(NotFoundException);
   });
 });
