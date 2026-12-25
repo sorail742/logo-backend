@@ -239,6 +239,30 @@ export class ExportStudioDesignDto {
   gifSide?: number;
 }
 
+/**
+ * Plan de l'export vidéo monté : pages choisies et côté le plus long.
+ * Le serveur relit le document enregistré et rend durées et pistes exactes.
+ */
+export class VideoPlanStudioDesignDto {
+  @Transform(({ value }) =>
+    Array.isArray(value) ? [...new Set(value)].sort((a, b) => (a as number) - (b as number)) : value,
+  )
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(30)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(29, { each: true })
+  pages!: number[];
+
+  @ApiPropertyOptional({ description: 'Côté le plus long en px (240 à 1080) ; 720 par défaut' })
+  @IsOptional()
+  @IsInt()
+  @Min(240)
+  @Max(1080)
+  maxSide?: number;
+}
+
 /** Traduction des textes d'une création (FR ↔ EN, jamais de fait inventé). */
 export class StudioTranslateDto {
   // Textes trimés un par un, ordre et nombre conservés (correspondance

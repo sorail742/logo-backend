@@ -18,10 +18,12 @@ import {
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { buildDesignSiteHtml, buildDesignSiteLockHtml } from '../../render/design-site';
 import { sanitizeSvg } from '../../render/svg';
+import { videoExportPlan } from '../../render/video-plan';
 import { JobsService } from '../jobs/jobs.service';
 import type {
   CreateStudioDesignDto,
   ExportStudioDesignDto,
+  VideoPlanStudioDesignDto,
   UpdateStudioDesignDto,
 } from './studio.dto';
 import { toStudioDesign, toStudioSummary } from './studio.presenter';
@@ -509,6 +511,22 @@ export class StudioService {
       },
     });
     return toStudioSummary(copy);
+  }
+
+  /**
+   * Plan borné de l'export vidéo monté, relu sur le document enregistré :
+   * durées réelles de la timeline et pistes mixées, rien d'inventé.
+   */
+  async videoPlan(designId: string, dto: VideoPlanStudioDesignDto) {
+    const design = await this.findActive(designId);
+    const doc = this.parseDoc(design.doc);
+    const pages = exportablePageIndices(doc, dto.pages);
+    if (!pages.length) {
+      throw new BadRequestException(
+        'Aucune page visible à exporter : toutes les pages sont masquées ou hors de la sélection',
+      );
+    }
+    return videoExportPlan(doc, pages, dto.maxSide ?? 720);
   }
 
   /** PDF, SVG, JPG ou GIF animé, produit par le worker (0 crédit). Pages masquées exclues. */
