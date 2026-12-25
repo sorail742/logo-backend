@@ -11,8 +11,11 @@ import {
   gifFrameCount,
   isAnimatedGifDataUrl,
   exportablePageIndices,
+  estimateVoiceSec,
   exportableVideos,
   pageDuration,
+  pageVoice,
+  voiceScript,
   videoExtension,
   wavDurationSec,
   type DesignDoc,
@@ -345,12 +348,25 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
         withClip(Array.from({ length: 5 }, (_, i) => ({ ...clip, id: `v${i}` }))),
       ).success,
     ).toBe(false);
+    // Bibliothèque vidéo Marka : scène connue acceptée et transmise, inconnue refusée.
+    const libraryClip = designDocSchema.parse(
+      withClip([{ ...clip, libraryId: 'vagues', muted: true, volume: 0 }]),
+    );
+    expect((libraryClip.pages[0].elements[0] as { libraryId?: string }).libraryId).toBe('vagues');
+    expect(exportableVideos(libraryClip, [0]).map(({ el }) => el.id)).toEqual(['v1']);
+    expect(
+      designDocSchema.safeParse(withClip([{ ...clip, libraryId: 'stock-inconnu' }])).success,
+    ).toBe(false);
     expect(designDocSchema.safeParse(withClip([], { durationSec: 500 })).success).toBe(false);
     // Transition de page bornée : type connu, 0,2 à 2 s, null accepté.
     expect(
       designDocSchema.parse(withClip([], { transition: { kind: 'wipe', durationSec: 0.6 } }))
         .pages[0].transition,
     ).toEqual({ kind: 'wipe', durationSec: 0.6 });
+    expect(
+      designDocSchema.parse(withClip([], { transition: { kind: 'morph', durationSec: 1.2 } }))
+        .pages[0].transition,
+    ).toEqual({ kind: 'morph', durationSec: 1.2 });
     expect(designDocSchema.safeParse(withClip([], { transition: null })).success).toBe(true);
     expect(
       designDocSchema.safeParse(withClip([], { transition: { kind: 'spin', durationSec: 0.6 } }))
@@ -376,7 +392,66 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
     expect(renderDesignPage(captioned, 0, {})).not.toContain('data-caption');
     // SRT calé sur la durée réelle de la page.
     expect(captionsSrt(captioned, [0])).toBe('1\n00:00:00,000 --> 00:00:04,000\nBienvenue chez nous\n');
+    const dictated = designDocSchema.parse(
+      withClip([], {
+        caption: { text: 'Bonjour a tous', style: 'band', size: 'm', source: 'dictation', lang: 'fr' },
+        durationSec: 4,
+      }),
+    );
+    expect(dictated.pages[0].caption).toEqual({
+      text: 'Bonjour a tous',
+      style: 'band',
+      size: 'm',
+      source: 'dictation',
+      lang: 'fr',
+    });
+    expect(captionsSrt(dictated, [0])).toContain('Bonjour a tous');
+    expect(
+      designDocSchema.safeParse(
+        withClip([], { caption: { text: 'Ok', style: 'band', size: 'm', source: 'robot' } }),
+      ).success,
+    ).toBe(false);
+    expect(
+      designDocSchema.safeParse(
+        withClip([], { caption: { text: 'Ok', style: 'band', size: 'm', source: 'dictation', lang: 'wo' } }),
+      ).success,
+    ).toBe(false);
     expect(captionsSrt(designDocSchema.parse(withClip([])), [0])).toBe('');
+    // Voix de synthèse de page bornée : 500 caractères, langue fr/en, vitesse et hauteur 0,5 à 1,5.
+    const voiced = designDocSchema.parse(
+      withClip([], {
+        voice: { text: 'Bienvenue dans notre boutique', lang: 'fr', rate: 1, pitch: 1.1 },
+        durationSec: 4,
+      }),
+    );
+    expect(pageVoice(voiced.pages[0])).toEqual({
+      text: 'Bienvenue dans notre boutique',
+      lang: 'fr',
+      rate: 1,
+      pitch: 1.1,
+    });
+    expect(estimateVoiceSec(pageVoice(voiced.pages[0])!)).toBe(1.6);
+    expect(voiceScript(voiced, [0])).toBe(
+      'Page 1 (0.0 s à 4.0 s, français, vitesse 1.00, hauteur 1.10, lecture estimée 1.6 s) : Bienvenue dans notre boutique\n',
+    );
+    expect(voiceScript(designDocSchema.parse(withClip([])), [0])).toBe('');
+    expect(
+      designDocSchema.safeParse(
+        withClip([], { voice: { text: 'x'.repeat(501), lang: 'fr', rate: 1, pitch: 1 } }),
+      ).success,
+    ).toBe(false);
+    expect(
+      designDocSchema.safeParse(withClip([], { voice: { text: 'Ok', lang: 'es', rate: 1, pitch: 1 } }))
+        .success,
+    ).toBe(false);
+    expect(
+      designDocSchema.safeParse(withClip([], { voice: { text: 'Ok', lang: 'fr', rate: 3, pitch: 1 } }))
+        .success,
+    ).toBe(false);
+    expect(
+      designDocSchema.safeParse(withClip([], { voice: { text: 'Ok', lang: 'fr', rate: 1, pitch: 0.1 } }))
+        .success,
+    ).toBe(false);
   });
 
   it('maquette : cadre borné, image posée dans la zone du support au rendu', () => {
@@ -411,8 +486,62 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
     // Sans maquette, le rendu image classique reprend (plein élément).
     const plain = designDocSchema.parse(withImage([{ ...image, mockup: null }]));
     expect(renderDesignPage(plain, 0, {})).not.toContain('width="240" height="252"');
+    // Angle de vue en perspective : tournée à gauche, transformation centrée
+    // et ombre au sol au rendu ; de face, aucune transformation.
+    const turned = designDocSchema.parse(
+      withImage([{ ...image, mockup: { kind: 'tshirt', color: '#ffffff', view: 'left' } }]),
+    );
+    const turnedSvg = renderDesignPage(turned, 0, {});
+    expect(turnedSvg).toContain('matrix(0.84 0.07 0 0.94 0 0)');
+    expect(turnedSvg).toContain('rgba(10,30,22,0.18)');
+    expect(svg).not.toContain('matrix(0.84');
+    // Supports commerce ajoutés : casquette, sac cabas, enseigne, gourde,
+    // chacun accepté au contrat et rendu avec sa zone d'impression propre.
+    for (const [kind, zone] of [
+      ['cap', 'x="192" y="180" width="216" height="192"'],
+      ['tote', 'x="150" y="240" width="300" height="240"'],
+      ['sign', 'x="36" y="60" width="528" height="336"'],
+      ['bottle', 'x="150" y="240" width="300" height="204"'],
+      ['hoodie', 'x="192" y="204" width="216" height="180"'],
+      ['apron', 'x="180" y="216" width="240" height="204"'],
+      ['box', 'x="108" y="228" width="288" height="228"'],
+      ['bag', 'x="156" y="240" width="288" height="216"'],
+    ] as const) {
+      const doc = designDocSchema.parse(
+        withImage([{ ...image, mockup: { kind, color: '#0b3d2e' } }]),
+      );
+      expect(renderDesignPage(doc, 0, {})).toContain(zone);
+    }
+    // Maquette sur la vraie photo du produit : photo pleine, image déformée
+    // en grille dans le quadrilatère des coins, force d'impression rendue.
+    const photoMockup = {
+      kind: 'photo',
+      color: '#ffffff',
+      photo: {
+        src: PNG_1PX,
+        corners: [[0.2, 0.25], [0.8, 0.2], [0.85, 0.75], [0.15, 0.8]],
+        opacity: 0.9,
+      },
+    };
+    const onPhoto = designDocSchema.parse(withImage([{ ...image, mockup: photoMockup }]));
+    const photoSvg = renderDesignPage(onPhoto, 0, {});
+    expect(photoSvg).toContain('preserveAspectRatio="xMidYMid slice"');
+    expect(photoSvg).toContain('opacity="0.9"');
+    expect(photoSvg).toContain('-warp-35');
+    expect(photoSvg).toContain('120,150');
+    for (const badPhoto of [
+      { ...image, mockup: { kind: 'photo', color: '#ffffff' } },
+      { ...image, mockup: { kind: 'mug', color: '#ffffff', photo: photoMockup.photo } },
+      { ...image, mockup: { ...photoMockup, photo: { ...photoMockup.photo, opacity: 0.1 } } },
+      { ...image, mockup: { ...photoMockup, photo: { ...photoMockup.photo, corners: [[0, 0], [1.2, 0], [1, 1], [0, 1]] } } },
+      { ...image, mockup: { ...photoMockup, photo: { ...photoMockup.photo, corners: [[0, 0], [1, 0], [1, 1]] } } },
+      { ...image, mockup: { ...photoMockup, photo: { ...photoMockup.photo, src: 'https://exemple.test/photo.jpg' } } },
+    ]) {
+      expect(designDocSchema.safeParse(withImage([badPhoto])).success).toBe(false);
+    }
     for (const bad of [
       { ...image, mockup: { kind: 'voiture', color: '#ffffff' } },
+      { ...image, mockup: { kind: 'mug', color: '#ffffff', view: 'dos' } },
       { ...image, mockup: { kind: 'mug', color: 'rouge' } },
       { ...image, mockup: { kind: 'mug', color: '#fff' } },
     ]) {
@@ -473,5 +602,242 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
     // Un PNG renommé en GIF est refusé : la signature ne ment pas.
     elements[1] = { ...elements[1], src: PNG_1PX.replace('image/png', 'image/gif') };
     expect(designDocSchema.safeParse(base).success).toBe(false);
+  });
+
+  it('page scannée importée (PNG 1 bit CCITT converti) : acceptée, rendue, borne tenue', () => {
+    // L'import PDF éditable convertit les images fax CCITT groupes 3 et 4
+    // et les pochoirs en PNG borné : le contrat serveur les accepte comme
+    // toute image, les rend aux exports, et refuse au delà de la borne.
+    const base = doc();
+    const pages = base.pages as Record<string, unknown>[];
+    const elements = pages[0].elements as Record<string, unknown>[];
+    elements[1] = { ...elements[1], src: PNG_1PX, naturalWidth: 1728, naturalHeight: 2200, fit: 'contain' };
+    const parsed = designDocSchema.parse(base);
+    expect(renderDesignPage(parsed, 0)).toContain('data:image/png;base64,');
+    elements[1] = { ...elements[1], src: `data:image/png;base64,${'A'.repeat(6_000_000)}` };
+    expect(designDocSchema.safeParse(base).success).toBe(false);
+  });
+
+  it('application interactive : quiz accepté et rendu en tracés, incohérences refusées', () => {
+    const widget = {
+      id: 'quiz1', type: 'widget', kind: 'quiz', title: 'Quelle ville ?', options: ['Conakry', 'Kindia'],
+      correctIndex: 0, accent: '#0f766e', x: 100, y: 100, width: 700, height: 560, rotation: 0, opacity: 1,
+    };
+    const withWidget = (w: Record<string, unknown>) => {
+      const base = doc();
+      (base.pages as Record<string, unknown>[])[0].elements = [w];
+      return base;
+    };
+    const parsed = designDocSchema.parse(withWidget(widget));
+    const svg = renderDesignPage(parsed, 0);
+    expect(svg).toContain('fill="#fffdf7"');
+    expect(svg).toContain('<path d="M');
+    expect(svg).not.toContain('Conakry</');
+    // Calculateur au prix réel accepté ; sondage avec bonne réponse, quiz hors réponses,
+    // calculateur sans prix et neuvième application refusés.
+    const calc = { ...widget, id: 'calc1', kind: 'calculator', title: 'Riz', options: [], correctIndex: undefined, unitPrice: 450000, unitLabel: 'sac' };
+    expect(designDocSchema.safeParse(withWidget(calc)).success).toBe(true);
+    expect(designDocSchema.safeParse(withWidget({ ...widget, kind: 'poll' })).success).toBe(false);
+    expect(designDocSchema.safeParse(withWidget({ ...widget, correctIndex: 2 })).success).toBe(false);
+    expect(designDocSchema.safeParse(withWidget({ ...calc, unitPrice: undefined })).success).toBe(false);
+    const many = doc();
+    (many.pages as Record<string, unknown>[])[0].elements = Array.from({ length: 9 }, (_, i) => ({ ...widget, id: `quiz${i}` }));
+    expect(designDocSchema.safeParse(many).success).toBe(false);
+  });
+
+  it('dégradés importés d’un PDF : fond linéaire et forme radiale acceptés et rendus, neuf arrêts refusés', () => {
+    const base = doc();
+    const page = (base.pages as Record<string, unknown>[])[0];
+    page.background = {
+      type: 'linear', angle: 90,
+      stops: [{ offset: 0, color: '#0d734d' }, { offset: 1, color: '#faf2e0' }],
+    };
+    page.elements = [{
+      id: 'halo', type: 'shape', shape: 'rect', x: 100, y: 100, width: 400, height: 300,
+      rotation: 0, opacity: 1,
+      fill: {
+        type: 'radial',
+        stops: [
+          { offset: 0, color: '#ffffff' },
+          { offset: 0.5, color: '#f2bf4d' },
+          { offset: 1, color: '#0d734d' },
+        ],
+      },
+    }];
+    const parsed = designDocSchema.parse(base);
+    const svg = renderDesignPage(parsed, 0);
+    expect(svg).toContain('<linearGradient');
+    expect(svg).toContain('<radialGradient');
+    expect(svg).toContain('stop-color="#f2bf4d"');
+    const tooMany = doc();
+    (tooMany.pages as Record<string, unknown>[])[0].background = {
+      type: 'linear', angle: 0,
+      stops: Array.from({ length: 9 }, (_, i) => ({ offset: i / 8, color: '#0d734d' })),
+    };
+    expect(designDocSchema.safeParse(tooMany).success).toBe(false);
+  });
+
+  it('dégradé à fonction échantillonnée importé : huit arrêts acceptés et rendus, position hors borne refusée', () => {
+    // Table échantillonnée PDF relue côté navigateur : huit arrêts au plus,
+    // positions entre 0 et 1, couleurs hexadécimales.
+    const sampled = doc();
+    const colors = ['#0d734d', '#2e8b57', '#f2bf4d', '#faf2e0', '#ffffff', '#f2bf4d', '#0d734d', '#083b28'];
+    (sampled.pages as Record<string, unknown>[])[0].elements = [{
+      id: 'bandeau', type: 'shape', shape: 'rect', x: 0, y: 0, width: 1080, height: 240,
+      rotation: 0, opacity: 1,
+      fill: {
+        type: 'linear', angle: 0,
+        stops: colors.map((color, i) => ({ offset: Math.round((i / 7) * 10000) / 10000, color })),
+      },
+    }];
+    const parsed = designDocSchema.parse(sampled);
+    const svg = renderDesignPage(parsed, 0);
+    for (const color of colors) expect(svg).toContain(`stop-color="${color}"`);
+    const outOfRange = doc();
+    (outOfRange.pages as Record<string, unknown>[])[0].background = {
+      type: 'linear', angle: 0,
+      stops: [{ offset: 0, color: '#0d734d' }, { offset: 1.2, color: '#faf2e0' }],
+    };
+    expect(designDocSchema.safeParse(outOfRange).success).toBe(false);
+  });
+
+  it('dégradé par composante importé : arrêts et rupture franche acceptés et rendus, couleur invalide refusée', () => {
+    // Tableau de fonctions PDF par composante relu côté navigateur : les
+    // arrêts combinés, rupture cousue en double arrêt à la même position,
+    // doivent survivre au schéma et au rendu serveur des exports.
+    const perComponent = doc();
+    (perComponent.pages as Record<string, unknown>[])[0].elements = [{
+      id: 'bandeau', type: 'shape', shape: 'rect', x: 0, y: 0, width: 1080, height: 240,
+      rotation: 0, opacity: 1,
+      fill: {
+        type: 'linear', angle: 0,
+        stops: [
+          { offset: 0, color: '#0d734d' },
+          { offset: 0.5, color: '#0d9971' },
+          { offset: 0.5, color: '#f2bf4d' },
+          { offset: 1, color: '#0dbfe0' },
+        ],
+      },
+    }];
+    const parsed = designDocSchema.parse(perComponent);
+    const svg = renderDesignPage(parsed, 0);
+    expect(svg).toContain('<stop offset="0.5" stop-color="#0d9971"/>');
+    expect(svg).toContain('<stop offset="0.5" stop-color="#f2bf4d"/>');
+    const invalid = doc();
+    (invalid.pages as Record<string, unknown>[])[0].background = {
+      type: 'linear', angle: 0,
+      stops: [{ offset: 0, color: 'vert' }, { offset: 1, color: '#faf2e0' }],
+    };
+    expect(designDocSchema.safeParse(invalid).success).toBe(false);
+  });
+
+  it('dégradé à fonction calculée importé : rupture conditionnelle acceptée et rendue, neuf arrêts refusés', () => {
+    // Fonction calculée PDF (type 4) exécutée côté navigateur : huit
+    // arrêts, rupture franche en double arrêt, survivent au schéma et au
+    // rendu serveur des exports.
+    const calculated = doc();
+    (calculated.pages as Record<string, unknown>[])[0].elements = [{
+      id: 'bandeau', type: 'shape', shape: 'rect', x: 0, y: 0, width: 1080, height: 240,
+      rotation: 0, opacity: 1,
+      fill: {
+        type: 'linear', angle: 0,
+        stops: [
+          { offset: 0, color: '#0d734d' },
+          { offset: 0.2, color: '#0d734d' },
+          { offset: 0.4, color: '#0d734d' },
+          { offset: 0.5, color: '#0d734d' },
+          { offset: 0.5, color: '#f2bf4d' },
+          { offset: 0.6, color: '#f2bf4d' },
+          { offset: 0.8, color: '#f2bf4d' },
+          { offset: 1, color: '#f2bf4d' },
+        ],
+      },
+    }];
+    const parsed = designDocSchema.parse(calculated);
+    const svg = renderDesignPage(parsed, 0);
+    expect(svg).toContain('<stop offset="0.5" stop-color="#0d734d"/>');
+    expect(svg).toContain('<stop offset="0.5" stop-color="#f2bf4d"/>');
+    const tooMany = doc();
+    (tooMany.pages as Record<string, unknown>[])[0].background = {
+      type: 'linear', angle: 0,
+      stops: Array.from({ length: 9 }, (_, i) => ({ offset: i / 8, color: '#0d734d' })),
+    };
+    expect(designDocSchema.safeParse(tooMany).success).toBe(false);
+  });
+
+  it('tracé composé importé : contre-forme rendue en trou pair-impair, bornes refusées', () => {
+    // Anneau relu d'un PDF (opérateur étoilé ou enroulement contraire) :
+    // la contre-forme reste un vrai trou au rendu serveur, motif compris.
+    const ring = doc();
+    (ring.pages as Record<string, unknown>[])[0].elements = [
+      {
+        id: 'anneau', type: 'shape', shape: 'polygon', x: 100, y: 100, width: 400, height: 300,
+        rotation: 0, opacity: 1, fill: { type: 'solid', color: '#0d734d' }, evenOdd: true,
+        points: [[0, 0], [1, 0], [1, 1], [0, 1]],
+        holes: [[[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]],
+      },
+      {
+        id: 'cadre', type: 'shape', shape: 'rect', x: 100, y: 500, width: 400, height: 200,
+        rotation: 0, opacity: 1,
+        fill: {
+          type: 'pattern', tileWidth: 80, tileHeight: 80,
+          shapes: [{
+            kind: 'rect', x: 4, y: 4, width: 72, height: 72, color: '#d98000', evenOdd: true,
+            holes: [[[20, 20], [52, 20], [52, 52], [20, 52]]],
+          }],
+        },
+        holes: [[[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]],
+      },
+    ];
+    const parsed = designDocSchema.parse(ring);
+    const svg = renderDesignPage(parsed, 0);
+    expect(svg).toContain('d="M0 0L400 0L400 300L0 300ZM100 75L300 75L300 225L100 225Z" fill-rule="evenodd"');
+    expect(svg).toContain('d="M0 0H400V200H0ZM100 50L300 50L300 150L100 150Z" fill-rule="evenodd"');
+    expect(svg).toContain('d="M4 4L76 4L76 76L4 76ZM24 24L56 24L56 56L24 56Z" fill-rule="evenodd"');
+    const tooMany = doc();
+    (tooMany.pages as Record<string, unknown>[])[0].elements = [{
+      id: 'x', type: 'shape', shape: 'polygon', x: 0, y: 0, width: 100, height: 100,
+      rotation: 0, opacity: 1, fill: { type: 'solid', color: '#0d734d' },
+      points: [[0, 0], [1, 0], [1, 1]],
+      holes: Array.from({ length: 25 }, () => [[0.2, 0.2], [0.4, 0.2], [0.4, 0.4]]),
+    }];
+    expect(designDocSchema.safeParse(tooMany).success).toBe(false);
+    const outOfBox = doc();
+    (outOfBox.pages as Record<string, unknown>[])[0].elements = [{
+      id: 'x', type: 'shape', shape: 'rect', x: 0, y: 0, width: 100, height: 100,
+      rotation: 0, opacity: 1, fill: { type: 'solid', color: '#0d734d' },
+      holes: [[[0.2, 0.2], [1.2, 0.2], [0.4, 0.4]]],
+    }];
+    expect(designDocSchema.safeParse(outOfBox).success).toBe(false);
+  });
+
+  it('motif tuilé dense importé : 256 formes et 4096 sommets acceptés, au-delà refusé', () => {
+    const dense = doc();
+    (dense.pages as Record<string, unknown>[])[0].elements = [{
+      id: 'dense', type: 'shape', shape: 'rect', x: 0, y: 0, width: 400, height: 400,
+      rotation: 0, opacity: 1,
+      fill: {
+        type: 'pattern', tileWidth: 100, tileHeight: 100,
+        shapes: Array.from({ length: 256 }, (_, i) => ({
+          kind: 'polygon', x: (i % 16) * 6, y: Math.floor(i / 16) * 6, width: 5, height: 5,
+          color: '#0d734d',
+          points: Array.from({ length: 15 }, (_, j) => [j % 5, Math.floor(j / 5)]),
+        })),
+      },
+    }];
+    const parsed = designDocSchema.parse(dense);
+    expect(renderDesignPage(parsed, 0)).toContain('<pattern');
+    const tooDense = doc();
+    (tooDense.pages as Record<string, unknown>[])[0].elements = [{
+      id: 'dense', type: 'shape', shape: 'rect', x: 0, y: 0, width: 400, height: 400,
+      rotation: 0, opacity: 1,
+      fill: {
+        type: 'pattern', tileWidth: 100, tileHeight: 100,
+        shapes: Array.from({ length: 257 }, () => ({
+          kind: 'rect', x: 0, y: 0, width: 5, height: 5, color: '#0d734d',
+        })),
+      },
+    }];
+    expect(designDocSchema.safeParse(tooDense).success).toBe(false);
   });
 });

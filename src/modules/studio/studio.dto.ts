@@ -179,6 +179,15 @@ export class SetWebPasswordDto {
   password!: string | null;
 }
 
+/** Domaine personnalisé du site publié, ou null pour le retirer. */
+export class SetWebDomainDto {
+  @ValidateIf((dto: SetWebDomainDto) => dto.domain !== null)
+  @IsString()
+  @MinLength(4)
+  @MaxLength(253)
+  domain!: string | null;
+}
+
 export class ExportStudioDesignDto {
   @Transform(normalizeEnum)
   @IsIn(['pdf', 'svg', 'jpg', 'gif'])

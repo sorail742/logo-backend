@@ -35,6 +35,7 @@ import {
   FavoriteStudioDesignDto,
   GenerateStudioImagesDto,
   ListStudioDesignsDto,
+  SetWebDomainDto,
   SetWebPasswordDto,
   StudioPresenceDto,
   StudioTranslateDto,
@@ -337,6 +338,27 @@ export class StudioController {
     return state;
   }
 
+  /** Domaine personnalisé du site publié : rattachement et preuve DNS, inclus. */
+  @Post('studio-designs/:sdid/website/domain')
+  @WorkspaceAccess('EDITOR')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async setWebDomain(@Param('sdid', ParseUUIDPipe) sdid: string, @Body() dto: SetWebDomainDto, @CurrentUser() user: AuthUser, @CurrentWorkspace() ws: WorkspaceContext) {
+    const state = await this.studio.setWebDomain(sdid, dto.domain);
+    await this.audit.log(projectEvent(ws.projectId!, user.id, 'studio.website.domain', { domain: state.domain }));
+    return state;
+  }
+
+  @Post('studio-designs/:sdid/website/domain/verify')
+  @WorkspaceAccess('EDITOR')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async verifyWebDomain(@Param('sdid', ParseUUIDPipe) sdid: string, @CurrentUser() user: AuthUser, @CurrentWorkspace() ws: WorkspaceContext) {
+    const state = await this.studio.verifyWebDomain(sdid);
+    await this.audit.log(projectEvent(ws.projectId!, user.id, 'studio.website.domain.verify', { domain: state.domain }));
+    return state;
+  }
+
   @Post('studio-designs/:sdid/video-plan')
   @WorkspaceAccess('EDITOR', { download: true })
   @HttpCode(HttpStatus.OK)
@@ -391,6 +413,34 @@ export class PublicDesignSiteController {
     if (locked) res.setHeader('X-Marka-Site-Locked', '1');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.type('text/html; charset=utf-8').send(html);
+  }
+
+  /** Même page, servie sous le domaine personnalisé vérifié (en-tête Host). */
+  @Get('design-sites-domain')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  async domainPage(@Req() req: Request, @Res() res: Response) {
+    const { html } = await this.studio.publicWebHtmlByDomain(req.headers.host ?? '', req.headers.cookie ?? '');
+    const locked = html.includes('data-marka-locked="1"');
+    res.setHeader('Cache-Control', locked ? 'no-store' : 'no-cache');
+    if (locked) res.setHeader('X-Marka-Site-Locked', '1');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type('text/html; charset=utf-8').send(html);
+  }
+
+  @Post('design-sites-domain/unlock')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async domainUnlock(@Req() req: Request, @Body() body: { password?: unknown }, @Res() res: Response) {
+    const password = typeof body?.password === 'string' ? body.password.slice(0, 72) : '';
+    const host = req.headers.host ?? '';
+    const { slug, token } = await this.studio.unlockWebByDomain(host, password);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!token) {
+      res.status(HttpStatus.UNAUTHORIZED).type('text/html; charset=utf-8').send(await this.studio.lockedWebHtmlByDomain(host));
+      return;
+    }
+    res.setHeader('Set-Cookie', `marka_site_${slug}=${token}; Path=/; Max-Age=${7 * 24 * 3600}; HttpOnly; SameSite=Lax`);
+    res.status(HttpStatus.SEE_OTHER).setHeader('Location', '.').send();
   }
 
   /**

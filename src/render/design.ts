@@ -12,7 +12,17 @@ import type {
   CustomFont,
   TextElement,
   VideoElement,
+  WidgetElement,
 } from './design-doc';
+import { connectorArrowHead, connectorGeometry } from './connector';
+import {
+  expandActive,
+  expandBlurRadius,
+  expandCoverImage,
+  expandInner,
+  expandMirrorTiles,
+  expandVeilOpacity,
+} from './expand';
 import { captionLayout, listMarkerGlyph, pageCaption } from './design-doc';
 import { closestWeight, CUSTOM_FONT_ASCENT, CUSTOM_FONT_DESCENT, getFont, isCustomFontId, parseCustomFont, shapeText, type TextStyle } from './fonts';
 import { adjustFilter, effectsFilter, isNeutral, photoPlacement, vignetteGradient } from './photo';
@@ -53,6 +63,52 @@ export function paintValue(paint: Paint, id: string, defs: string[]) {
         `<radialGradient id="${id}" cx="0.5" cy="0.5" r="0.5">${stops(paint)}</radialGradient>`,
       );
       return `url(#${id})`;
+    case 'pattern': {
+      const body = paint.shapes
+        .map((shape) => {
+          const fill = shape.color ? `fill="${shape.color}"` : 'fill="none"';
+          const stroke =
+            shape.strokeColor && (shape.strokeWidth ?? 0) > 0
+              ? ` stroke="${shape.strokeColor}" stroke-width="${n(shape.strokeWidth!)}" stroke-linejoin="round"`
+              : '';
+          const opacity =
+            shape.opacity !== undefined && shape.opacity < 1 ? ` opacity="${n(shape.opacity)}"` : '';
+          if (shape.kind === 'ellipse')
+            return `<ellipse cx="${n(shape.x + shape.width / 2)}" cy="${n(shape.y + shape.height / 2)}" rx="${n(shape.width / 2)}" ry="${n(shape.height / 2)}" ${fill}${stroke}${opacity}/>`;
+          if (shape.holes?.length || shape.evenOdd) {
+            const outer =
+              shape.kind === 'polygon' && shape.points?.length
+                ? shape.points.map(([px, py]): [number, number] => [shape.x + px, shape.y + py])
+                : ([
+                    [shape.x, shape.y],
+                    [shape.x + shape.width, shape.y],
+                    [shape.x + shape.width, shape.y + shape.height],
+                    [shape.x, shape.y + shape.height],
+                  ] as [number, number][]);
+            const sub = (pts: [number, number][]) =>
+              `M${pts.map(([px, py]) => `${n(px)} ${n(py)}`).join('L')}Z`;
+            const d = [
+              sub(outer),
+              ...(shape.holes ?? []).map((hole) =>
+                sub(hole.map(([px, py]): [number, number] => [shape.x + px, shape.y + py])),
+              ),
+            ].join('');
+            return `<path d="${d}" fill-rule="evenodd" ${fill}${stroke}${opacity}/>`;
+          }
+          if (shape.kind === 'polygon' && shape.points?.length)
+            return `<polygon points="${shape.points.map(([px, py]) => `${n(shape.x + px)},${n(shape.y + py)}`).join(' ')}" ${fill}${stroke}${opacity}/>`;
+          return `<rect x="${n(shape.x)}" y="${n(shape.y)}" width="${n(shape.width)}" height="${n(shape.height)}" ${fill}${stroke}${opacity}/>`;
+        })
+        .join('');
+      const transform =
+        paint.rotation || paint.flip || paint.skew
+          ? ` patternTransform="rotate(${n(paint.rotation ?? 0)})${paint.skew ? ` matrix(1 0 ${n(paint.skew)} 1 0 0)` : ''}${paint.flip ? ' scale(1 -1)' : ''}"`
+          : '';
+      defs.push(
+        `<pattern id="${id}" width="${n(paint.tileWidth)}" height="${n(paint.tileHeight)}" patternUnits="userSpaceOnUse"${transform}>${body}</pattern>`,
+      );
+      return `url(#${id})`;
+    }
   }
 }
 
@@ -153,7 +209,7 @@ function shade(hex: string, toward: string, amount: number) {
 
 function renderVolume(el: ShapeElement, pid: string, defs: string[]) {
   const { width: w, height: h } = el;
-  const base = el.fill.type === "solid" ? el.fill.color : el.fill.type === "none" ? "#0f766e" : (el.fill.stops[0]?.color ?? "#0f766e");
+  const base = el.fill.type === "solid" ? el.fill.color : el.fill.type === "none" ? "#0f766e" : el.fill.type === "pattern" ? (el.fill.shapes.find((s) => s.color)?.color ?? "#0f766e") : (el.fill.stops[0]?.color ?? "#0f766e");
   const light = shade(base, "#ffffff", 0.38);
   const pale = shade(base, "#ffffff", 0.68);
   const dark = shade(base, "#000000", 0.34);
@@ -199,6 +255,25 @@ function renderShape(el: ShapeElement, pid: string, defs: string[]) {
   const { width: w, height: h } = el;
   const fillId = `${pid}-f`;
   const paint = `fill="${paintValue(el.fill, fillId, defs)}"${strokeAttrs(el.stroke)}`;
+  // Tracé composé importé, miroir du front : contour et contre-formes en
+  // un seul chemin pair-impair, le trou laisse voir ce qui est dessous.
+  if (
+    el.holes?.length &&
+    !el.open &&
+    (el.shape === 'rect' || (el.shape === 'polygon' && el.points?.length))
+  ) {
+    const r = el.shape === 'rect' ? Math.min(el.radius ?? 0, w / 2, h / 2) : 0;
+    const outer =
+      el.shape === 'rect'
+        ? r > 0
+          ? `M${n(r)} 0H${n(w - r)}A${n(r)} ${n(r)} 0 0 1 ${n(w)} ${n(r)}V${n(h - r)}A${n(r)} ${n(r)} 0 0 1 ${n(w - r)} ${n(h)}H${n(r)}A${n(r)} ${n(r)} 0 0 1 0 ${n(h - r)}V${n(r)}A${n(r)} ${n(r)} 0 0 1 ${n(r)} 0Z`
+          : `M0 0H${n(w)}V${n(h)}H0Z`
+        : `M${el.points!.map(([px, py]) => `${n(px * w)} ${n(py * h)}`).join('L')}Z`;
+    const holes = el.holes
+      .map((hole) => `M${hole.map(([px, py]) => `${n(px * w)} ${n(py * h)}`).join('L')}Z`)
+      .join('');
+    return `<path d="${outer}${holes}" fill-rule="evenodd" ${paint}/>`;
+  }
   switch (el.shape) {
     case 'rect': {
       const r = Math.min(el.radius ?? 0, w / 2, h / 2);
@@ -209,14 +284,32 @@ function renderShape(el: ShapeElement, pid: string, defs: string[]) {
       return `<ellipse cx="${n(w / 2)}" cy="${n(h / 2)}" rx="${n(w / 2)}" ry="${n(h / 2)}" ${paint}/>`;
     case 'triangle':
       return `<polygon points="${n(w / 2)},0 ${n(w)},${n(h)} 0,${n(h)}" ${paint}/>`;
-    case 'polygon':
+    case 'polygon': {
+      // Tracé libre importé (PDF), miroir du rendu front : sommets en
+      // fraction de la boîte, ouvert = trait sans fermeture.
+      if (el.points && el.points.length >= 2) {
+        const pts = el.points.map(([px, py]) => `${n(px * w)},${n(py * h)}`).join(' ');
+        return el.open
+          ? `<polyline points="${pts}" ${paint}/>`
+          : `<polygon points="${pts}"${el.evenOdd ? ' fill-rule="evenodd"' : ''} ${paint}/>`;
+      }
       return `<polygon points="${regularPoints(w, h, Math.max(3, el.sides ?? 6))}" ${paint}/>`;
+    }
     case 'star':
       return `<polygon points="${regularPoints(w, h, Math.max(3, el.sides ?? 5), el.innerRatio ?? 0.5)}" ${paint}/>`;
     case 'blob':
       return `<path d="${blobPath(w, h, el.seed)}" ${paint}/>`;
     case 'arch':
       return `<path d="${archPath(w, h)}" ${paint}/>`;
+    case 'connector': {
+      // Repli sans éléments reliés connus, miroir du front : diagonale de la
+      // boîte stockée. Le vrai trait attaché est dessiné en coordonnées de
+      // page par renderElement.
+      const color = el.stroke?.color ?? (el.fill.type === 'solid' ? el.fill.color : '#111827');
+      const width = el.stroke?.width ?? 5;
+      const dash = strokeAttrs({ color, width, dash: el.stroke?.dash ?? 'solid' });
+      return `<line x1="0" y1="${n(h)}" x2="${n(w)}" y2="0"${dash} stroke-linecap="round"/>`;
+    }
     case 'line':
     case 'arrow': {
       const color = el.stroke?.color ?? (el.fill.type === 'solid' ? el.fill.color : '#111827');
@@ -550,6 +643,24 @@ function mockupInner(kind: NonNullable<ImageElement['mockup']>['kind'], w: numbe
       return { x: w * 0.1, y: h * 0.075, width: w * 0.8, height: h * 0.85, radius: 0 };
     case "card":
       return { x: w * 0.06, y: h * 0.09, width: w * 0.88, height: h * 0.82, radius: w * 0.02 };
+    case "cap":
+      return { x: w * 0.32, y: h * 0.3, width: w * 0.36, height: h * 0.32, radius: w * 0.02 };
+    case "tote":
+      return { x: w * 0.25, y: h * 0.4, width: w * 0.5, height: h * 0.4, radius: w * 0.015 };
+    case "sign":
+      return { x: w * 0.06, y: h * 0.1, width: w * 0.88, height: h * 0.56, radius: w * 0.01 };
+    case "bottle":
+      return { x: w * 0.25, y: h * 0.4, width: w * 0.5, height: h * 0.34, radius: w * 0.03 };
+    case "hoodie":
+      return { x: w * 0.32, y: h * 0.34, width: w * 0.36, height: h * 0.3, radius: w * 0.02 };
+    case "apron":
+      return { x: w * 0.3, y: h * 0.36, width: w * 0.4, height: h * 0.34, radius: w * 0.02 };
+    case "box":
+      return { x: w * 0.18, y: h * 0.38, width: w * 0.48, height: h * 0.38, radius: w * 0.01 };
+    case "bag":
+      return { x: w * 0.26, y: h * 0.4, width: w * 0.48, height: h * 0.36, radius: w * 0.015 };
+    case "photo":
+      return { x: w * 0.28, y: h * 0.28, width: w * 0.44, height: h * 0.44, radius: 0 };
   }
 }
 
@@ -610,12 +721,210 @@ function mockupFrame(kind: NonNullable<ImageElement['mockup']>['kind'], w: numbe
         behind: `<rect width="${n(w)}" height="${n(h)}" rx="${n(w * 0.045)}" fill="${color}" ${outline}/>`,
         front: `<rect x="${n(w * 0.02)}" y="${n(h * 0.035)}" width="${n(w * 0.96)}" height="${n(h * 0.93)}" rx="${n(w * 0.035)}" fill="none" stroke="rgba(10,30,22,0.1)" stroke-width="1.5"/>`,
       };
+    case "cap":
+      return {
+        behind:
+          `<ellipse cx="${n(w * 0.5)}" cy="${n(h * 0.93)}" rx="${n(w * 0.42)}" ry="${n(h * 0.04)}" fill="rgba(10,30,22,0.12)"/>` +
+          `<path d="M ${n(w * 0.1)} ${n(h * 0.72)} Q ${n(w * 0.12)} ${n(h * 0.14)} ${n(w * 0.5)} ${n(h * 0.1)} Q ${n(w * 0.88)} ${n(h * 0.14)} ${n(w * 0.9)} ${n(h * 0.72)} Z" fill="${color}" ${outline}/>` +
+          `<ellipse cx="${n(w * 0.5)}" cy="${n(h * 0.78)}" rx="${n(w * 0.48)}" ry="${n(h * 0.13)}" fill="${color}" ${outline}/>`,
+        front:
+          `<ellipse cx="${n(w * 0.5)}" cy="${n(h * 0.78)}" rx="${n(w * 0.48)}" ry="${n(h * 0.13)}" fill="rgba(10,30,22,0.14)"/>` +
+          `<path d="M ${n(w * 0.5)} ${n(h * 0.11)} Q ${n(w * 0.3)} ${n(h * 0.4)} ${n(w * 0.28)} ${n(h * 0.72)} M ${n(w * 0.5)} ${n(h * 0.11)} Q ${n(w * 0.7)} ${n(h * 0.4)} ${n(w * 0.72)} ${n(h * 0.72)}" fill="none" stroke="rgba(10,30,22,0.18)" stroke-width="${n(Math.max(1.5, w * 0.006))}"/>` +
+          `<circle cx="${n(w * 0.5)}" cy="${n(h * 0.11)}" r="${n(Math.max(3, w * 0.022))}" fill="#f59e0b"/>`,
+      };
+    case "tote":
+      return {
+        behind:
+          `<path d="M ${n(w * 0.32)} ${n(h * 0.26)} Q ${n(w * 0.32)} ${n(h * 0.02)} ${n(w * 0.5)} ${n(h * 0.02)} Q ${n(w * 0.68)} ${n(h * 0.02)} ${n(w * 0.68)} ${n(h * 0.26)}" fill="none" stroke="${color}" stroke-width="${n(w * 0.045)}"/>` +
+          `<rect x="${n(w * 0.12)}" y="${n(h * 0.22)}" width="${n(w * 0.76)}" height="${n(h * 0.74)}" rx="${n(w * 0.03)}" fill="${color}" ${outline}/>`,
+        front:
+          `<rect x="${n(w * 0.285)}" y="${n(h * 0.22)}" width="${n(w * 0.07)}" height="${n(h * 0.11)}" fill="rgba(10,30,22,0.14)"/>` +
+          `<rect x="${n(w * 0.645)}" y="${n(h * 0.22)}" width="${n(w * 0.07)}" height="${n(h * 0.11)}" fill="rgba(10,30,22,0.14)"/>` +
+          `<rect x="${n(w * 0.16)}" y="${n(h * 0.26)}" width="${n(w * 0.68)}" height="${n(h * 0.66)}" rx="${n(w * 0.02)}" fill="none" stroke="rgba(10,30,22,0.12)" stroke-width="1.5" stroke-dasharray="6 5"/>`,
+      };
+    case "sign":
+      return {
+        behind:
+          `<rect x="${n(w * 0.16)}" y="${n(h * 0.72)}" width="${n(w * 0.035)}" height="${n(h * 0.28)}" fill="#17352b"/>` +
+          `<rect x="${n(w * 0.805)}" y="${n(h * 0.72)}" width="${n(w * 0.035)}" height="${n(h * 0.28)}" fill="#17352b"/>` +
+          `<rect width="${n(w)}" height="${n(h * 0.76)}" rx="${n(w * 0.02)}" fill="${color}" ${outline}/>`,
+        front:
+          `<rect x="${n(w * 0.025)}" y="${n(h * 0.05)}" width="${n(w * 0.95)}" height="${n(h * 0.66)}" rx="${n(w * 0.015)}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="2"/>` +
+          `<circle cx="${n(w * 0.045)}" cy="${n(h * 0.09)}" r="${n(Math.max(2.5, w * 0.008))}" fill="#f59e0b"/>` +
+          `<circle cx="${n(w * 0.955)}" cy="${n(h * 0.09)}" r="${n(Math.max(2.5, w * 0.008))}" fill="#f59e0b"/>` +
+          `<circle cx="${n(w * 0.045)}" cy="${n(h * 0.67)}" r="${n(Math.max(2.5, w * 0.008))}" fill="#f59e0b"/>` +
+          `<circle cx="${n(w * 0.955)}" cy="${n(h * 0.67)}" r="${n(Math.max(2.5, w * 0.008))}" fill="#f59e0b"/>`,
+      };
+    case "bottle":
+      return {
+        behind:
+          `<ellipse cx="${n(w * 0.5)}" cy="${n(h * 0.975)}" rx="${n(w * 0.34)}" ry="${n(h * 0.02)}" fill="rgba(10,30,22,0.12)"/>` +
+          `<rect x="${n(w * 0.38)}" y="${n(h * 0.015)}" width="${n(w * 0.24)}" height="${n(h * 0.075)}" rx="${n(w * 0.04)}" fill="#17352b"/>` +
+          `<path d="M ${n(w * 0.4)} ${n(h * 0.09)} L ${n(w * 0.6)} ${n(h * 0.09)} Q ${n(w * 0.84)} ${n(h * 0.16)} ${n(w * 0.84)} ${n(h * 0.3)} L ${n(w * 0.84)} ${n(h * 0.9)} Q ${n(w * 0.84)} ${n(h * 0.97)} ${n(w * 0.72)} ${n(h * 0.97)} L ${n(w * 0.28)} ${n(h * 0.97)} Q ${n(w * 0.16)} ${n(h * 0.97)} ${n(w * 0.16)} ${n(h * 0.9)} L ${n(w * 0.16)} ${n(h * 0.3)} Q ${n(w * 0.16)} ${n(h * 0.16)} ${n(w * 0.4)} ${n(h * 0.09)} Z" fill="${color}" ${outline}/>`,
+        front:
+          `<rect x="${n(w * 0.22)}" y="${n(h * 0.2)}" width="${n(w * 0.07)}" height="${n(h * 0.68)}" rx="${n(w * 0.035)}" fill="rgba(255,255,255,0.4)"/>` +
+          `<rect x="${n(w * 0.38)}" y="${n(h * 0.04)}" width="${n(w * 0.24)}" height="${n(h * 0.012)}" fill="#f59e0b"/>`,
+      };
+    case "hoodie": {
+      const p = (x: number, y: number) => `${n(x * w)} ${n(y * h)}`;
+      return {
+        behind:
+          `<ellipse cx="${n(w * 0.5)}" cy="${n(h * 0.985)}" rx="${n(w * 0.4)}" ry="${n(h * 0.022)}" fill="rgba(10,30,22,0.14)"/>` +
+          `<path d="M ${p(0.34, 0.14)} L ${p(0.16, 0.2)} L ${p(0.05, 0.62)} L ${p(0.17, 0.66)} L ${p(0.22, 0.5)} L ${p(0.22, 0.97)} L ${p(0.78, 0.97)} L ${p(0.78, 0.5)} L ${p(0.83, 0.66)} L ${p(0.95, 0.62)} L ${p(0.84, 0.2)} L ${p(0.66, 0.14)} Q ${p(0.5, 0.24)} ${p(0.34, 0.14)} Z" fill="${color}" ${outline}/>` +
+          `<path d="M ${p(0.34, 0.14)} Q ${p(0.36, 0.02)} ${p(0.5, 0.02)} Q ${p(0.64, 0.02)} ${p(0.66, 0.14)} Q ${p(0.5, 0.24)} ${p(0.34, 0.14)} Z" fill="${color}" ${outline}/>` +
+          `<path d="M ${p(0.4, 0.13)} Q ${p(0.5, 0.2)} ${p(0.6, 0.13)} Q ${p(0.58, 0.07)} ${p(0.5, 0.07)} Q ${p(0.42, 0.07)} ${p(0.4, 0.13)} Z" fill="rgba(10,30,22,0.2)"/>`,
+        front:
+          `<path d="M ${p(0.45, 0.2)} L ${p(0.44, 0.31)} M ${p(0.55, 0.2)} L ${p(0.56, 0.31)}" stroke="rgba(10,30,22,0.35)" stroke-width="${n(Math.max(2, w * 0.01))}" stroke-linecap="round"/>` +
+          `<circle cx="${n(w * 0.44)}" cy="${n(h * 0.32)}" r="${n(Math.max(2.5, w * 0.012))}" fill="#f59e0b"/>` +
+          `<circle cx="${n(w * 0.56)}" cy="${n(h * 0.32)}" r="${n(Math.max(2.5, w * 0.012))}" fill="#f59e0b"/>` +
+          `<path d="M ${p(0.3, 0.72)} L ${p(0.7, 0.72)} L ${p(0.76, 0.9)} L ${p(0.24, 0.9)} Z" fill="rgba(10,30,22,0.08)" stroke="rgba(10,30,22,0.16)" stroke-width="1.5"/>` +
+          `<path d="M ${p(0.24, 0.92)} L ${p(0.76, 0.92)}" stroke="rgba(10,30,22,0.14)" stroke-width="${n(Math.max(2, w * 0.012))}"/>` +
+          `<path d="M ${p(0.26, 0.3)} Q ${p(0.24, 0.6)} ${p(0.26, 0.95)} M ${p(0.74, 0.3)} Q ${p(0.76, 0.6)} ${p(0.74, 0.95)}" fill="none" stroke="rgba(10,30,22,0.08)" stroke-width="${n(Math.max(2, w * 0.014))}"/>`,
+      };
+    }
+    case "apron": {
+      const p = (x: number, y: number) => `${n(x * w)} ${n(y * h)}`;
+      return {
+        behind:
+          `<ellipse cx="${n(w * 0.5)}" cy="${n(h * 0.985)}" rx="${n(w * 0.38)}" ry="${n(h * 0.022)}" fill="rgba(10,30,22,0.14)"/>` +
+          `<path d="M ${p(0.38, 0.16)} Q ${p(0.5, 0.0)} ${p(0.62, 0.16)}" fill="none" stroke="${color}" stroke-width="${n(w * 0.035)}"/>` +
+          `<path d="M ${p(0.1, 0.34)} Q ${p(0.02, 0.44)} ${p(0.08, 0.52)} M ${p(0.9, 0.34)} Q ${p(0.98, 0.44)} ${p(0.92, 0.52)}" fill="none" stroke="${color}" stroke-width="${n(w * 0.03)}"/>` +
+          `<path d="M ${p(0.34, 0.14)} L ${p(0.66, 0.14)} L ${p(0.72, 0.32)} L ${p(0.88, 0.4)} L ${p(0.84, 0.97)} L ${p(0.16, 0.97)} L ${p(0.12, 0.4)} L ${p(0.28, 0.32)} Z" fill="${color}" ${outline}/>`,
+        front:
+          `<path d="M ${p(0.14, 0.42)} L ${p(0.86, 0.42)}" stroke="rgba(10,30,22,0.16)" stroke-width="${n(Math.max(2, w * 0.014))}"/>` +
+          `<rect x="${n(w * 0.36)}" y="${n(h * 0.76)}" width="${n(w * 0.28)}" height="${n(h * 0.15)}" rx="${n(w * 0.02)}" fill="rgba(10,30,22,0.08)" stroke="rgba(10,30,22,0.16)" stroke-width="1.5"/>` +
+          `<path d="M ${p(0.5, 0.76)} L ${p(0.5, 0.91)}" stroke="rgba(10,30,22,0.14)" stroke-width="1.5"/>` +
+          `<rect x="${n(w * 0.2)}" y="${n(h * 0.46)}" width="${n(w * 0.035)}" height="${n(h * 0.46)}" rx="${n(w * 0.017)}" fill="rgba(255,255,255,0.35)"/>` +
+          `<path d="M ${p(0.18, 0.93)} L ${p(0.82, 0.93)}" stroke="rgba(10,30,22,0.12)" stroke-width="1.5" stroke-dasharray="6 5"/>`,
+      };
+    }
+    case "box": {
+      const p = (x: number, y: number) => `${n(x * w)} ${n(y * h)}`;
+      return {
+        behind:
+          `<ellipse cx="${n(w * 0.52)}" cy="${n(h * 0.965)}" rx="${n(w * 0.44)}" ry="${n(h * 0.035)}" fill="rgba(10,30,22,0.16)"/>` +
+          `<polygon points="${p(0.08, 0.28)} ${p(0.26, 0.1)} ${p(0.92, 0.1)} ${p(0.74, 0.28)}" fill="${color}" ${outline}/>` +
+          `<polygon points="${p(0.74, 0.28)} ${p(0.92, 0.1)} ${p(0.92, 0.76)} ${p(0.74, 0.94)}" fill="${color}" ${outline}/>` +
+          `<polygon points="${p(0.74, 0.28)} ${p(0.92, 0.1)} ${p(0.92, 0.76)} ${p(0.74, 0.94)}" fill="rgba(10,30,22,0.2)"/>` +
+          `<rect x="${n(w * 0.08)}" y="${n(h * 0.28)}" width="${n(w * 0.66)}" height="${n(h * 0.66)}" fill="${color}" ${outline}/>`,
+        front:
+          `<polygon points="${p(0.44, 0.1)} ${p(0.56, 0.1)} ${p(0.47, 0.28)} ${p(0.35, 0.28)}" fill="rgba(245,158,11,0.55)"/>` +
+          `<path d="M ${p(0.41, 0.28)} L ${p(0.41, 0.94)}" stroke="rgba(10,30,22,0.14)" stroke-width="1.5"/>` +
+          `<path d="M ${p(0.08, 0.28)} L ${p(0.74, 0.28)} M ${p(0.74, 0.28)} L ${p(0.92, 0.1)}" stroke="rgba(10,30,22,0.2)" stroke-width="2"/>` +
+          `<rect x="${n(w * 0.12)}" y="${n(h * 0.32)}" width="${n(w * 0.03)}" height="${n(h * 0.56)}" rx="${n(w * 0.015)}" fill="rgba(255,255,255,0.35)"/>`,
+      };
+    }
+    case "bag": {
+      const p = (x: number, y: number) => `${n(x * w)} ${n(y * h)}`;
+      return {
+        behind:
+          `<ellipse cx="${n(w * 0.5)}" cy="${n(h * 0.975)}" rx="${n(w * 0.38)}" ry="${n(h * 0.025)}" fill="rgba(10,30,22,0.15)"/>` +
+          `<path d="M ${p(0.36, 0.2)} Q ${p(0.38, 0.02)} ${p(0.5, 0.02)} Q ${p(0.62, 0.02)} ${p(0.64, 0.2)}" fill="none" stroke="#17352b" stroke-width="${n(w * 0.028)}"/>` +
+          `<polygon points="${p(0.16, 0.18)} ${p(0.84, 0.18)} ${p(0.88, 0.96)} ${p(0.12, 0.96)}" fill="${color}" ${outline}/>` +
+          `<polygon points="${p(0.72, 0.18)} ${p(0.84, 0.18)} ${p(0.88, 0.96)} ${p(0.76, 0.96)}" fill="rgba(10,30,22,0.13)"/>`,
+        front:
+          `<polygon points="${p(0.16, 0.18)} ${p(0.84, 0.18)} ${p(0.85, 0.3)} ${p(0.15, 0.3)}" fill="rgba(10,30,22,0.1)"/>` +
+          `<path d="M ${p(0.15, 0.3)} L ${p(0.85, 0.3)}" stroke="rgba(10,30,22,0.18)" stroke-width="2"/>` +
+          `<circle cx="${n(w * 0.36)}" cy="${n(h * 0.24)}" r="${n(Math.max(3, w * 0.018))}" fill="#f59e0b"/>` +
+          `<circle cx="${n(w * 0.64)}" cy="${n(h * 0.24)}" r="${n(Math.max(3, w * 0.018))}" fill="#f59e0b"/>` +
+          `<path d="M ${p(0.24, 0.34)} Q ${p(0.22, 0.65)} ${p(0.24, 0.92)}" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="${n(Math.max(2, w * 0.02))}"/>` +
+          `<path d="M ${p(0.14, 0.9)} L ${p(0.86, 0.9)}" stroke="rgba(10,30,22,0.12)" stroke-width="1.5"/>`,
+      };
+    }
+    case "photo":
+      return { behind: "", front: "" };
   }
 }
 
-function renderImage(el: ImageElement, pid: string, defs: string[]) {
+/** Perspective de la maquette : même géométrie que le front (mockup.ts). */
+function mockupView(
+  view: NonNullable<ImageElement['mockup']>['view'],
+  w: number,
+  h: number,
+): { transform: string | null; under: string } {
+  if (!view || view === 'flat') return { transform: null, under: '' };
+  const skewY = Math.min(0.08, (0.07 * h) / w);
+  const skewX = Math.min(0.08, (0.07 * w) / h);
+  const matrix =
+    view === 'left'
+      ? `matrix(0.84 ${n(skewY)} 0 0.94 0 0)`
+      : view === 'right'
+        ? `matrix(0.84 ${n(-skewY)} 0 0.94 0 0)`
+        : `matrix(0.94 0 ${n(skewX)} 0.84 0 0)`;
+  const shadowX = view === 'left' ? w * 0.54 : view === 'right' ? w * 0.46 : w * 0.5;
+  const under = `<ellipse cx="${n(shadowX)}" cy="${n(h * 0.985)}" rx="${n(w * 0.4)}" ry="${n(Math.max(3, h * 0.028))}" fill="rgba(10,30,22,0.18)"/>`;
+  return {
+    transform: `translate(${n(w / 2)} ${n(h / 2)}) ${matrix} translate(${n(-w / 2)} ${n(-h / 2)})`,
+    under,
+  };
+}
+
+/**
+ * Déformation de l'image dans le quadrilatère des quatre coins de la photo
+ * réelle : grille bilinéaire 6 par 6, même géométrie que le front
+ * (lib/studio/mockup.ts), pour les exports SVG, JPG, PDF et site publié.
+ */
+function photoMockupWarp(
+  corners: [[number, number], [number, number], [number, number], [number, number]],
+  w: number,
+  h: number,
+): { sourceWidth: number; sourceHeight: number; cells: { points: string; matrix: string }[] } {
+  const px = corners.map(([x, y]) => [x * w, y * h] as [number, number]);
+  const dist = (a: [number, number], b: [number, number]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const quadWidth = Math.max(1, (dist(px[0]!, px[1]!) + dist(px[3]!, px[2]!)) / 2);
+  const quadHeight = Math.max(1, (dist(px[0]!, px[3]!) + dist(px[1]!, px[2]!)) / 2);
+  const sourceWidth = 1000;
+  const sourceHeight = Math.round(Math.min(4000, Math.max(100, (1000 * quadHeight) / quadWidth)));
+  const at = (u: number, v: number): [number, number] => {
+    const top: [number, number] = [px[0]![0] + (px[1]![0] - px[0]![0]) * u, px[0]![1] + (px[1]![1] - px[0]![1]) * u];
+    const bottom: [number, number] = [px[3]![0] + (px[2]![0] - px[3]![0]) * u, px[3]![1] + (px[2]![1] - px[3]![1]) * u];
+    return [top[0] + (bottom[0] - top[0]) * v, top[1] + (bottom[1] - top[1]) * v];
+  };
+  const steps = 6;
+  const cells: { points: string; matrix: string }[] = [];
+  for (let row = 0; row < steps; row++) {
+    for (let col = 0; col < steps; col++) {
+      const a = at(col / steps, row / steps);
+      const b = at((col + 1) / steps, row / steps);
+      const c = at((col + 1) / steps, (row + 1) / steps);
+      const d = at(col / steps, (row + 1) / steps);
+      const sw = sourceWidth / steps;
+      const sh = sourceHeight / steps;
+      const m00 = (b[0] - a[0]) / sw;
+      const m10 = (b[1] - a[1]) / sw;
+      const m01 = (d[0] - a[0]) / sh;
+      const m11 = (d[1] - a[1]) / sh;
+      const m = [m00, m10, m01, m11, a[0] - m00 * col * sw - m01 * row * sh, a[1] - m10 * col * sw - m11 * row * sh];
+      cells.push({
+        points: [a, b, c, d].map(([x, y]) => `${n(x)},${n(y)}`).join(' '),
+        matrix: `matrix(${m.map((value) => Math.round(value * 10000) / 10000).join(' ')})`,
+      });
+    }
+  }
+  return { sourceWidth, sourceHeight, cells };
+}
+
+function renderImage(el: ImageElement, pid: string, defs: string[]): string {
   // Maquette : l'image remplit la zone d'impression ou l'écran du cadre
   // dessiné (masque et recadrage mis de côté, retouche conservée).
+  if (el.mockup?.kind === 'photo' && el.mockup.photo) {
+    const photo = el.mockup.photo;
+    const warp = photoMockupWarp(photo.corners, el.width, el.height);
+    const filter = el.adjust
+      ? adjustFilter(`${pid}-img`, el.adjust, Math.max(el.width, el.height))
+      : imageFilter(`${pid}-img`, el);
+    if (filter) defs.push(filter);
+    const focus = (value: number | undefined) =>
+      value === undefined || (value > 0.34 && value < 0.67) ? 'Mid' : value <= 0.34 ? 'Min' : 'Max';
+    const par = `x${focus(el.focusX)}Y${focus(el.focusY)} ${el.fit === 'cover' ? 'slice' : 'meet'}`;
+    const cells = warp.cells
+      .map((cell, index) => {
+        defs.push(`<clipPath id="${pid}-warp-${index}"><polygon points="${cell.points}"/></clipPath>`);
+        return `<g clip-path="url(#${pid}-warp-${index})"><image href="${el.src}" xlink:href="${el.src}" width="${warp.sourceWidth}" height="${warp.sourceHeight}" preserveAspectRatio="${par}" transform="${cell.matrix}"${filter ? ` filter="url(#${pid}-img)"` : ''}/></g>`;
+      })
+      .join('');
+    return `<image href="${photo.src}" xlink:href="${photo.src}" width="${n(el.width)}" height="${n(el.height)}" preserveAspectRatio="xMidYMid slice"/><g opacity="${n(photo.opacity)}">${cells}</g>`;
+  }
   if (el.mockup) {
     const inner = mockupInner(el.mockup.kind, el.width, el.height);
     const frame = mockupFrame(el.mockup.kind, el.width, el.height, el.mockup.color);
@@ -630,7 +939,55 @@ function renderImage(el: ImageElement, pid: string, defs: string[]) {
       value === undefined || (value > 0.34 && value < 0.67) ? 'Mid' : value <= 0.34 ? 'Min' : 'Max';
     const par = `x${focus(el.focusX)}Y${focus(el.focusY)} ${el.fit === 'cover' ? 'slice' : 'meet'}`;
     const image = `<image href="${el.src}" xlink:href="${el.src}" x="${n(inner.x)}" y="${n(inner.y)}" width="${n(inner.width)}" height="${n(inner.height)}" preserveAspectRatio="${par}"${filter ? ` filter="url(#${pid}-img)"` : ''}/>`;
-    return `${frame.behind}<g clip-path="url(#${pid}-clip)"><rect x="${n(inner.x)}" y="${n(inner.y)}" width="${n(inner.width)}" height="${n(inner.height)}" fill="#fffdf7"/>${image}</g>${frame.front}`;
+    const body = `${frame.behind}<g clip-path="url(#${pid}-clip)"><rect x="${n(inner.x)}" y="${n(inner.y)}" width="${n(inner.width)}" height="${n(inner.height)}" fill="#fffdf7"/>${image}</g>${frame.front}`;
+    const view = mockupView(el.mockup.view, el.width, el.height);
+    return view.transform ? `${view.under}<g transform="${view.transform}">${body}</g>` : body;
+  }
+  // Cadre étendu façon Magic Expand, inclus : la photo reste entière et
+  // nette au centre, le fond ajouté est prolongé depuis la photo elle même,
+  // en flou doux ou en miroir, sous un léger voile crème. Rien de généré.
+  // Même géométrie que le front (lib/studio/expand.ts).
+  if (expandActive(el)) {
+    const inner = expandInner(el);
+    defs.push(`<clipPath id="${pid}-clip">${imageMaskShape(el)}</clipPath>`);
+    const bgFilter = el.adjust
+      ? adjustFilter(`${pid}-bg-img`, el.adjust, Math.max(el.width, el.height))
+      : imageFilter(`${pid}-bg-img`, el);
+    if (bgFilter) defs.push(bgFilter);
+    const bgFilterAttr = bgFilter ? ` filter="url(#${pid}-bg-img)"` : '';
+    let background: string;
+    if (el.expand!.mode === 'mirror') {
+      background = expandMirrorTiles(el, inner)
+        .map((tile, index) => {
+          defs.push(
+            `<clipPath id="${pid}-tile-${index}"><rect x="${n(tile.region.x)}" y="${n(tile.region.y)}" width="${n(tile.region.width)}" height="${n(tile.region.height)}"/></clipPath>`,
+          );
+          return `<g clip-path="url(#${pid}-tile-${index})"><image href="${el.src}" xlink:href="${el.src}" x="${n(tile.image.x)}" y="${n(tile.image.y)}" width="${n(tile.image.width)}" height="${n(tile.image.height)}" preserveAspectRatio="none"${bgFilterAttr}/></g>`;
+        })
+        .join('');
+    } else {
+      const cover = expandCoverImage(el, { x: 0, y: 0, width: el.width, height: el.height }, 1.25);
+      defs.push(
+        `<filter id="${pid}-bg-blur" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${n(expandBlurRadius(el))}"/></filter>`,
+      );
+      background = `<g filter="url(#${pid}-bg-blur)"><image href="${el.src}" xlink:href="${el.src}" x="${n(cover.x)}" y="${n(cover.y)}" width="${n(cover.width)}" height="${n(cover.height)}" preserveAspectRatio="none"${bgFilterAttr}/></g>`;
+    }
+    const veil = `<rect width="${n(el.width)}" height="${n(el.height)}" fill="#fffdf7" fill-opacity="${n(expandVeilOpacity(el))}"/>`;
+    const foreground = renderImage(
+      {
+        ...el,
+        expand: null,
+        width: inner.width,
+        height: inner.height,
+        mask: 'none',
+        fit: 'cover',
+        focusX: 0.5,
+        focusY: 0.5,
+      },
+      `${pid}-fg`,
+      defs,
+    );
+    return `<g clip-path="url(#${pid}-clip)"><rect width="${n(el.width)}" height="${n(el.height)}" fill="#fffdf7"/>${background}${veil}<g transform="translate(${n(inner.x)} ${n(inner.y)})">${foreground}</g></g>`;
   }
   const place = photoPlacement(el);
   const { image, region } = place;
@@ -691,6 +1048,82 @@ function renderVideo(el: VideoElement, pid: string, defs: string[]) {
   return `<g clip-path="url(#${pid}-clip)">${frame}${play}</g>`;
 }
 
+/** Prix en francs guinéens, groupé par milliers, même règle que le front. */
+function formatPrice(value: number) {
+  return `${Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} GNF`;
+}
+
+function wrapWidgetText(text: string, maxChars: number, maxLines: number) {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && candidate.length > maxChars) {
+      lines.push(line);
+      line = word;
+      if (lines.length === maxLines) break;
+    } else {
+      line = candidate;
+    }
+  }
+  if (lines.length < maxLines && line) lines.push(line);
+  return lines.map((l) => (l.length > maxChars ? `${l.slice(0, Math.max(1, maxChars - 1))}…` : l));
+}
+
+/**
+ * Application interactive au rendu serveur : même carte blanche que le
+ * canevas, texte converti en tracés. La version jouable vit en présentation ;
+ * SVG, JPG et PDF montrent honnêtement le même contenu en statique.
+ */
+function renderWidget(el: WidgetElement) {
+  const pad = Math.max(16, Math.min(el.width, el.height) * 0.055);
+  const inner = Math.max(40, el.width - pad * 2);
+  const titleSize = Math.max(15, Math.min(44, el.width * 0.052, el.height * 0.085));
+  const titleLines = wrapWidgetText(el.title, Math.max(8, Math.floor(inner / (titleSize * 0.56))), 3);
+  const rows =
+    el.kind === 'calculator'
+      ? [formatPrice(el.unitPrice ?? 0), el.unitLabel?.trim() ? `par ${el.unitLabel.trim()}` : ''].filter(Boolean)
+      : el.options;
+  const rowSize = Math.max(13, Math.min(32, el.width * 0.04));
+  const rowsY = pad + titleLines.length * titleSize * 1.22 + pad * 0.7;
+  const available = Math.max(40, el.height - rowsY - pad);
+  const rowHeight = Math.min(available / Math.max(1, rows.length), rowSize * 2.6);
+  const radius = Math.min(36, Math.min(el.width, el.height) * 0.06);
+  const text = (value: string, x: number, y: number, size: number, weight: number, fill: string, anchor: 'start' | 'middle' = 'start') => {
+    const style = { fontId: 'montserrat', weight: closestWeight('montserrat', weight), size };
+    const d = shapeText(value, style).toPath(x, y, anchor);
+    return d ? `<path d="${d}" fill="${fill}"/>` : '';
+  };
+  const title = titleLines
+    .map((line, i) => text(line, pad, pad + titleSize * (0.92 + i * 1.22), titleSize, 800, '#052e22'))
+    .join('');
+  const body = rows
+    .map((raw, i) => {
+      const row = wrapWidgetText(raw, Math.max(8, Math.floor((inner - pad) / (rowSize * 0.56))), 1)[0] ?? '';
+      const y = rowsY + i * rowHeight;
+      const h = Math.max(24, rowHeight - Math.min(14, rowHeight * 0.18));
+      if (el.kind === 'calculator') {
+        const size = i === 0 ? rowSize * 1.5 : rowSize;
+        return text(row, pad, y + size, size, i === 0 ? 800 : 600, i === 0 ? el.accent : '#475569');
+      }
+      const badge = Math.min(h * 0.62, rowSize * 1.7);
+      return (
+        `<rect x="${n(pad)}" y="${n(y)}" width="${n(el.width - pad * 2)}" height="${n(h)}" rx="${n(h / 2)}" fill="#ffffff" stroke="#d7e5dd" stroke-width="${n(Math.max(1.5, rowSize * 0.06))}"/>` +
+        `<circle cx="${n(pad + badge / 2 + 8)}" cy="${n(y + h / 2)}" r="${n(badge / 2)}" fill="${el.accent}"/>` +
+        text(String.fromCharCode(65 + i), pad + badge / 2 + 8, y + h / 2 + rowSize * 0.36, rowSize * 0.95, 800, '#ffffff', 'middle') +
+        text(row, pad + badge + 24, y + h / 2 + rowSize * 0.36, rowSize, 600, '#111827')
+      );
+    })
+    .join('');
+  return (
+    `<rect width="${n(el.width)}" height="${n(el.height)}" rx="${n(radius)}" fill="#fffdf7" stroke="#d7e5dd" stroke-width="${n(Math.max(1.5, rowSize * 0.07))}"/>` +
+    `<rect width="${n(el.width)}" height="${n(Math.max(8, pad * 0.32))}" rx="${n(Math.max(4, pad * 0.16))}" fill="${el.accent}"/>` +
+    title +
+    body
+  );
+}
+
 export function svgParts(svg: string) {
   const root = /<svg\b[^>]*>/.exec(svg)?.[0] ?? '';
   const viewBox = /viewBox="\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*"/.exec(root);
@@ -748,19 +1181,46 @@ export function svgId(id: string) {
 
 export function renderElement(
   el: DesignElement,
-  ctx: DynamicTextContext & { frameTimeMs?: number } = {},
+  ctx: DynamicTextContext & {
+    frameTimeMs?: number;
+    pageElements?: readonly DesignElement[];
+  } = {},
 ) {
   if (el.hidden) return '';
   const pid = svgId(el.id);
   const defs: string[] = [];
+  // Connecteur attaché : trait recalculé en coordonnées de page depuis les
+  // éléments reliés, sans transformation de boîte, miroir du front.
+  const connector =
+    el.type === 'shape' && el.shape === 'connector'
+      ? connectorGeometry(el, ctx.pageElements)
+      : null;
   let body: string;
   switch (el.type) {
     case 'text':
       body = renderText(el, pid, defs, ctx);
       break;
-    case 'shape':
-      body = renderShape(el, pid, defs);
+    case 'shape': {
+      if (connector) {
+        const color =
+          el.stroke?.color ?? (el.fill.type === 'solid' ? el.fill.color : '#111827');
+        const width = el.stroke?.width ?? 5;
+        const dash = strokeAttrs({ color, width, dash: el.stroke?.dash ?? 'solid' });
+        const headSize = Math.max(14, width * 3.5);
+        const heads = [
+          el.connector?.startArrow
+            ? `<polygon points="${connectorArrowHead(connector.start, connector.startAngle + Math.PI, headSize)}" fill="${color}"/>`
+            : '',
+          el.connector?.endArrow === false
+            ? ''
+            : `<polygon points="${connectorArrowHead(connector.end, connector.endAngle, headSize)}" fill="${color}"/>`,
+        ].join('');
+        body = `<path d="${connector.path}" fill="none"${dash} stroke-linecap="round" stroke-linejoin="round"/>${heads}`;
+      } else {
+        body = renderShape(el, pid, defs);
+      }
       break;
+    }
     case 'icon':
       body = renderIcon(el);
       break;
@@ -772,6 +1232,9 @@ export function renderElement(
       break;
     case 'svg':
       body = renderSvg(el, pid);
+      break;
+    case 'widget':
+      body = renderWidget(el);
       break;
   }
   const outer: string[] = [];
@@ -789,9 +1252,31 @@ export function renderElement(
     outer.push(`data-animation="${el.animation.kind}"`);
     if (el.animation.durationMs) outer.push(`data-animation-duration="${n(el.animation.durationMs)}"`);
   }
+  // Découpes importées du PDF : chemins en fraction de la boîte, appliqués
+  // en intersection (groupes imbriqués), miroir du rendu front.
+  let clipped = body;
+  (connector ? [] : (el.clips ?? [])).slice(0, 4).forEach((clip, index) => {
+    const d = clip.paths
+      .slice(0, 8)
+      .map(
+        (path) =>
+          path
+            .slice(0, 240)
+            .map(([fx, fy], i) => `${i ? 'L' : 'M'}${n(fx * el.width)} ${n(fy * el.height)}`)
+            .join('') + 'Z',
+      )
+      .join('');
+    if (!d) return;
+    defs.push(
+      `<clipPath id="${pid}-clip${index}"><path d="${d}"${clip.evenOdd ? ' clip-rule="evenodd"' : ''}/></clipPath>`,
+    );
+    clipped = `<g clip-path="url(#${pid}-clip${index})">${clipped}</g>`;
+  });
   const defsMarkup = defs.length ? `<defs>${defs.join('')}</defs>` : '';
   const attrs = outer.map((attr) => ` ${attr}`).join('');
-  let group = `<g${attrs}>${defsMarkup}<g transform="${elementTransform(el)}">${body}</g></g>`;
+  let group = connector
+    ? `<g${attrs}>${defsMarkup}${clipped}</g>`
+    : `<g${attrs}>${defsMarkup}<g transform="${elementTransform(el)}">${clipped}</g></g>`;
   // Export GIF : animation figée à l'instant demandé, autour du centre de
   // l'élément comme les keyframes CSS du canevas.
   if (ctx.frameTimeMs !== undefined && el.animation) {
@@ -843,11 +1328,14 @@ function imageNeedsRaster(el: ImageElement) {
 
 /** Effets qu'un PDF vectoriel ne sait pas reproduire : la page est alors tramée à 300 dpi. */
 export function pageNeedsRaster(page: DesignPage) {
+  if (page.background.type === 'pattern') return true;
   return page.elements.some(
     (el) =>
       !el.hidden &&
       ((el.shadow && el.shadow.opacity > 0) ||
         (el.blend && el.blend !== 'normal') ||
+        !!el.clips?.length ||
+        ((el.type === 'shape' || el.type === 'text') && el.fill.type === 'pattern') ||
         (el.type === 'text' &&
           !!el.effect &&
           el.effect.opacity > 0 &&
@@ -879,5 +1367,5 @@ export function renderDesignPage(
       .join('');
     captionSvg = `<g data-caption="${caption.style}"><rect x="${n(box.x)}" y="${n(box.y)}" width="${n(box.width)}" height="${n(box.height)}" rx="${n(box.radius)}" fill="${box.fill}" fill-opacity="${box.fillOpacity}"/><g fill="${box.color}">${paths}</g></g>`;
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${n(-bleed)} ${n(-bleed)} ${n(width)} ${n(height)}" width="${n(width)}" height="${n(height)}">${renderBackground(page, doc, bleed)}${page.elements.map((el) => renderElement(el, { page: pageIndex + 1, pages: doc.pages.length, projectName: options.projectName, date: options.date, fonts: doc.fonts, frameTimeMs: options.frameTimeMs })).join('')}${captionSvg}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${n(-bleed)} ${n(-bleed)} ${n(width)} ${n(height)}" width="${n(width)}" height="${n(height)}">${renderBackground(page, doc, bleed)}${page.elements.map((el) => renderElement(el, { page: pageIndex + 1, pages: doc.pages.length, projectName: options.projectName, date: options.date, fonts: doc.fonts, frameTimeMs: options.frameTimeMs, pageElements: page.elements })).join('')}${captionSvg}</svg>`;
 }

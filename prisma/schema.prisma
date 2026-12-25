@@ -453,6 +453,10 @@ model StudioDesign {
   webViews       Int       @default(0)
   /// Mot de passe du site publié : empreinte scrypt seulement, jamais le mot en clair.
   webPasswordHash String?
+  /// Domaine personnalisé du site publié, prouvé par un enregistrement TXT.
+  webDomain       String?   @unique
+  webDomainToken  String?
+  webDomainVerifiedAt DateTime?
   deletedAt   DateTime? // corbeille : suppression douce, restaurable (undelete)
   createdById String?
   createdAt   DateTime @default(now())

@@ -15,12 +15,15 @@ import {
   exportableVideos,
   pageCaption,
   pageDuration,
+  pageVoice,
+  voiceScript,
   videoExtension,
   type DesignDoc,
 } from '../../render/design-doc';
 import { designToPdf } from '../../render/design-pdf';
 import { svgToJpeg, svgToPixels } from '../../render/raster';
 import { blendTransition, encodeGif, planGif, transitionProgress, type RgbaFrame } from '../../render/gif';
+import { morphPage } from '../../render/morph';
 import { createZip, type ZipEntry } from '../../render/zip';
 import { EXPORT_RETENTION_DAYS } from '../logos/logo-export.service';
 import type { StudioExportInput } from './studio.service';
@@ -90,10 +93,15 @@ export async function buildStudioExport(
       const transition = doc.pages[index]?.transition ?? null;
       for (let step = 0; step < plan.framesPerPage; step++) {
         const tMs = (step / plan.framesPerPage) * seconds * 1000;
-        const svg = renderDesignPage(doc, index, { projectName, frameTimeMs: tMs, captions: true });
+        // Morph : la page intermédiaire appariée est rendue pour de vrai.
+        const frameDoc =
+          previous && transition?.kind === 'morph' && at > 0
+            ? { ...doc, pages: doc.pages.map((p, i) => (i === index ? morphPage(doc.pages[pages[at - 1]!]!, p, transitionProgress(transition, tMs, seconds)) : p)) }
+            : doc;
+        const svg = renderDesignPage(frameDoc, index, { projectName, frameTimeMs: tMs, captions: true });
         const frame = svgToPixels(svg, { size: side });
         frames.push(
-          previous && transition
+          previous && transition && transition.kind !== 'morph'
             ? blendTransition(previous, frame, transition.kind, transitionProgress(transition, tMs, seconds))
             : frame,
         );
@@ -151,7 +159,8 @@ export async function buildStudioExport(
   // animé d'origine voyage dans le ZIP pour ne rien perdre.
   const joinedGifs = input.format === 'jpg' ? gifs : [];
   const srt = captionsSrt(doc, pages);
-  if (pages.length === 1 && !notes && !audio.length && !videos.length && !joinedGifs.length && !srt) {
+  const script = voiceScript(doc, pages);
+  if (pages.length === 1 && !notes && !audio.length && !videos.length && !joinedGifs.length && !srt && !script) {
     return {
       data: renderPage(pages[0]),
       fileName: `${slug}.${extension}`,
@@ -187,7 +196,7 @@ export async function buildStudioExport(
   if (manifest.length) entries.push({ path: `${slug}/audio.txt`, data: `${manifest.join('\n')}\n` });
   // Vidéo jointe telle quelle (décodée de la data URL bornée) + manifeste
   // avec la timeline, pour remonter le montage ailleurs.
-  if (videos.length || srt) {
+  if (videos.length || srt || script) {
     const videoManifest: string[] = [
       `Timeline : ${pages
         .map(
@@ -196,7 +205,8 @@ export async function buildStudioExport(
             (doc.pages[i].transition
               ? `, transition ${doc.pages[i].transition.kind} ${doc.pages[i].transition.durationSec.toFixed(1)} s`
               : '') +
-            (pageCaption(doc.pages[i]) ? `, sous-titre « ${pageCaption(doc.pages[i])!.text} »` : ''),
+            (pageCaption(doc.pages[i]) ? `, sous-titre « ${pageCaption(doc.pages[i])!.text} »` : '') +
+            (pageVoice(doc.pages[i]) ? `, voix de synthèse « ${pageVoice(doc.pages[i])!.text} »` : ''),
         )
         .join(', ')}`,
     ];
@@ -214,6 +224,7 @@ export async function buildStudioExport(
     });
     entries.push({ path: `${slug}/video.txt`, data: `${videoManifest.join('\n')}\n` });
     if (srt) entries.push({ path: `${slug}/${slug}-sous-titres.srt`, data: srt });
+    if (script) entries.push({ path: `${slug}/${slug}-voix-synthese.txt`, data: script });
   }
   if (joinedGifs.length) {
     const gifManifest: string[] = [];
