@@ -29,6 +29,8 @@ import {
   glowRadius,
   glowAmount,
   thermalTable,
+  infraredMatrix,
+  nightMatrix,
   LUT_SIZE,
   PHOTO_PRESETS,
   photoPlacement,
@@ -681,6 +683,70 @@ describe('retouche photo', () => {
     }
     expect(isNeutral({ thermal: 0 })).toBe(true);
     expect(isNeutral({ thermal: 10 })).toBe(false);
+  });
+
+  it('infrarouge : le feuillage vire au rouge ambre, le ciel au turquoise, les rouges au bleu violet', () => {
+    expect(infraredMatrix(0)[0]).toBe(1);
+    expect(infraredMatrix(100)[1]).toBeCloseTo(1.15, 5);
+    // Trois bandes : feuillage vert, ciel bleu, tissu rouge. À pleine force,
+    // le vert devient rouge dominant, le bleu glisse au turquoise (vert et
+    // bleu devant, rouge derrière), le rouge passe au bleu violet ; sans
+    // réglage les couleurs restent intactes.
+    const bands = ['#228b22', '#468cdc', '#c81e1e']
+      .map((fill, i) => `<rect x="${i * 21}" width="21" height="${H}" fill="${fill}"/>`)
+      .join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${bands}</svg>`;
+    const src = `data:image/png;base64,${svgToPng(svg, { size: W }).toString('base64')}`;
+    const ir = photo({ src, adjust: { infrared: 100 } });
+    const foliage = pixel(ir, 10, 24);
+    expect(foliage[0]).toBeGreaterThan(130);
+    expect(foliage[0]).toBeGreaterThan(foliage[1] + 50);
+    expect(foliage[0]).toBeGreaterThan(foliage[2] + 60);
+    const sky = pixel(ir, 31, 24);
+    expect(sky[1]).toBeGreaterThan(sky[0]);
+    expect(sky[2]).toBeGreaterThan(sky[0]);
+    const cloth = pixel(ir, 52, 24);
+    expect(cloth[2]).toBeGreaterThan(100);
+    expect(cloth[2]).toBeGreaterThan(cloth[0] + 60);
+    expect(pixel(photo({ src }), 10, 24)).toEqual([34, 139, 34]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(ir)).success).toBe(true);
+    for (const adjust of [{ infrared: 101 }, { infrared: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ infrared: 0 })).toBe(true);
+    expect(isNeutral({ infrared: 10 })).toBe(false);
+  });
+
+  it('nuit américaine : le jour devient une nuit bleutée, les tons chauds reculent', () => {
+    expect(nightMatrix(0)[0]).toBe(1);
+    expect(nightMatrix(100)[12]).toBeCloseTo(0.65, 5);
+    // Trois bandes : ciel clair, mur chaud, feuillage. À pleine force, le
+    // ciel devient bleu dominant et plus sombre, le mur chaud perd son
+    // rouge, le feuillage glisse au bleu vert ; sans réglage rien ne bouge.
+    const bands = ['#d9e6f2', '#c86a3a', '#3a7d44']
+      .map((fill, i) => `<rect x="${i * 21}" width="21" height="${H}" fill="${fill}"/>`)
+      .join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${bands}</svg>`;
+    const src = `data:image/png;base64,${svgToPng(svg, { size: W }).toString('base64')}`;
+    const night = photo({ src, adjust: { night: 100 } });
+    const sky = pixel(night, 10, 24);
+    expect(sky[2]).toBeGreaterThan(sky[0] + 80);
+    expect(sky[0]).toBeLessThan(130);
+    const wall = pixel(night, 31, 24);
+    expect(wall[0]).toBeLessThan(100);
+    expect(wall[2]).toBeGreaterThanOrEqual(wall[0]);
+    const foliage = pixel(night, 52, 24);
+    expect(foliage[2]).toBeGreaterThan(foliage[1]);
+    expect(foliage[1]).toBeGreaterThan(foliage[0]);
+    expect(pixel(photo({ src }), 31, 24)).toEqual([200, 106, 58]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(night)).success).toBe(true);
+    for (const adjust of [{ night: 101 }, { night: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ night: 0 })).toBe(true);
+    expect(isNeutral({ night: 10 })).toBe(false);
   });
 
   it('détourage : masque appliqué, contour autour de la forme visible', () => {

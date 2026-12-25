@@ -56,7 +56,7 @@ export const MAX_STUDIO_VERSIONS = 20;
 interface WebRow extends StudioDesign {
   webSlug: string | null;
   webPublishedAt: Date | null;
-  webDoc: unknown;
+  webDoc: Prisma.JsonValue | null;
   webViews: number;
   webPasswordHash: string | null;
   webDomain: string | null;

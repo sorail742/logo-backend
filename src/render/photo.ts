@@ -81,6 +81,10 @@ export interface PhotoAdjust {
   glow?: number;
   /** Thermique : la luminance devient une palette vert profond, vert, ambre, crème (0 à 100). */
   thermal?: number;
+  /** Infrarouge : fausses couleurs, le feuillage vire au rouge ambre (0 à 100). */
+  infrared?: number;
+  /** Nuit américaine : le jour devient une nuit bleutée (0 à 100). */
+  night?: number;
   /** Vignette : négative, sombre ; positive, claire. */
   vignette?: number;
   /** Grain argentique (0 à 100). */
@@ -126,6 +130,8 @@ export const ADJUST_RANGES = {
   motionBlur: [0, 100],
   glow: [0, 100],
   thermal: [0, 100],
+  infrared: [0, 100],
+  night: [0, 100],
   vignette: [-100, 100],
   grain: [0, 100],
 } as const;
@@ -634,6 +640,34 @@ export function thermalTable(channel: 0 | 1 | 2): number[] {
   });
 }
 
+/** Matrice infrarouge fausses couleurs, fondue avec l'identité selon la force.
+ * Le vert du feuillage alimente le rouge, le bleu du ciel glisse vers le turquoise
+ * et les rouges passent au bleu violet, comme une pellicule infrarouge. */
+export function infraredMatrix(strength: number): Matrix {
+  const mix = clamp(strength / 100);
+  const target: Matrix = [
+    0, 1.15, -0.15, 0, 0,
+    0.15, 0.45, 0.35, 0, 0,
+    0.55, 0.1, 0.45, 0, 0,
+    0, 0, 0, 1, 0,
+  ];
+  return IDENTITY.map((v, i) => v + (target[i] - v) * mix) as Matrix;
+}
+
+/** Matrice nuit américaine, fondue avec l'identité selon la force.
+ * Le jour devient une nuit bleutée : les rouges chauds chutent, le bleu
+ * domine et la lumière baisse, comme un tournage de nuit en plein jour. */
+export function nightMatrix(strength: number): Matrix {
+  const mix = clamp(strength / 100);
+  const target: Matrix = [
+    0.28, 0.12, 0.05, 0, 0,
+    0.1, 0.38, 0.18, 0, 0,
+    0.08, 0.22, 0.65, 0, 0,
+    0, 0, 0, 1, 0,
+  ];
+  return IDENTITY.map((v, i) => v + (target[i] - v) * mix) as Matrix;
+}
+
 /** Côté d'un carré de mosaïque selon la force de pixellisation : 1,2 % à 12 % du côté de référence. */
 export function pixelateCell(size: number, strength: number): number {
   return Math.max(2, size * (0.012 + 0.108 * clamp(strength / 100)));
@@ -1028,6 +1062,21 @@ export function adjustFilter(id: string, adjust: PhotoAdjust, size: number): str
     chain.current = 'thermal';
     chain.restoreAlpha = true;
   }
+  const infrared = value(adjust, 'infrared');
+  if (infrared) {
+    // Infrarouge : fausses couleurs en une matrice fondue selon la force,
+    // le feuillage vire au rouge ambre, le ciel au turquoise, les rouges
+    // au bleu violet. Seuls les canaux de la photo sont recomposés, aucun
+    // détail inventé. Lu pareil par le navigateur et par resvg.
+    chain.step('infrared', `<feColorMatrix type="matrix" values="${matrixValues(infraredMatrix(infrared))}"/>`);
+  }
+  const night = value(adjust, 'night');
+  if (night) {
+    // Nuit américaine : matrice fondue selon la force, les rouges chauds
+    // chutent, le bleu domine et la lumière baisse, sans détail inventé.
+    // Lu pareil par le navigateur et par resvg.
+    chain.step('night', `<feColorMatrix type="matrix" values="${matrixValues(nightMatrix(night))}"/>`);
+  }
   const grain = value(adjust, 'grain') / 100;
   if (grain) {
     const g = grain * 0.32;
@@ -1241,6 +1290,8 @@ export const PHOTO_PRESETS: readonly PhotoPreset[] = [
   { id: 'speed', adjust: { motionBlur: 70, saturation: 12, contrast: 10 } },
   { id: 'neon', adjust: { glow: 75, saturation: 18, contrast: 12 } },
   { id: 'thermal', adjust: { thermal: 100, contrast: 8 } },
+  { id: 'infrared', adjust: { infrared: 100, contrast: 10, saturation: 10 } },
+  { id: 'night', adjust: { night: 100, contrast: 12, vignette: -25 } },
   {
     id: 'miniature',
     adjust: { tiltShift: 75, tiltPosition: 50, tiltWidth: 28, saturation: 15, contrast: 10 },
