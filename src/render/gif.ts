@@ -93,6 +93,64 @@ export function animationFrame(
   }
 }
 
+/** Avancement 0 à 1 d'une transition à l'instant t de la page entrante. */
+export function transitionProgress(
+  transition: { durationSec: number },
+  tMs: number,
+  pageSeconds: number,
+): number {
+  const duration = Math.min(2, Math.max(0.2, transition.durationSec || 0.6), Math.max(0.1, pageSeconds * 0.9));
+  return Math.min(1, Math.max(0, tMs / (duration * 1000)));
+}
+
+/**
+ * Compose la page entrante sur la sortante pendant une transition : fondu,
+ * glissement poussé, zoom fondu ou balayage à bord doux. Même logique côté
+ * navigateur (lib/studio/gif.ts), pour un GIF identique des deux côtés.
+ */
+export function blendTransition(
+  previous: RgbaFrame,
+  current: RgbaFrame,
+  kind: "fade" | "slide" | "zoom" | "wipe",
+  progress: number,
+): RgbaFrame {
+  const { width, height } = current;
+  if (previous.width !== width || previous.height !== height || progress >= 1) return current;
+  if (progress <= 0) return { data: new Uint8Array(previous.data), width, height };
+  const p = easeInOut(progress);
+  const data = new Uint8Array(width * height * 4);
+  const edge = Math.round((1 - p) * width);
+  const feather = Math.max(1, width * 0.03);
+  const scale = 1.08 - 0.08 * p;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      let source = at;
+      let alpha = p;
+      if (kind === "slide") {
+        if (x < edge) {
+          source = (y * width + Math.min(width - 1, x + Math.round(p * width))) * 4;
+          alpha = 0;
+        } else {
+          source = (y * width + (x - edge)) * 4;
+          alpha = 1;
+        }
+      } else if (kind === "wipe") {
+        alpha = Math.min(1, Math.max(0, (p * width - x) / feather + 0.5));
+      } else if (kind === "zoom") {
+        const sx = Math.round(width / 2 + (x - width / 2) / scale);
+        const sy = Math.round(height / 2 + (y - height / 2) / scale);
+        if (sx < 0 || sy < 0 || sx >= width || sy >= height) alpha = 0;
+        else source = (sy * width + sx) * 4;
+      }
+      for (let c = 0; c < 4; c++) {
+        data[at + c] = Math.round(current.data[source + c]! * alpha + previous.data[at + c]! * (1 - alpha));
+      }
+    }
+  }
+  return { data, width, height };
+}
+
 // ─── Encodeur GIF89a ───
 
 export interface RgbaFrame {

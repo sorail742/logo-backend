@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { renderDesignPage } from './design';
 import {
   audioExtension,
+  captionsSrt,
   designDocSchema,
   designNotesText,
   exportableAudio,
@@ -13,6 +14,7 @@ import {
   exportableVideos,
   pageDuration,
   videoExtension,
+  wavDurationSec,
   type DesignDoc,
 } from './design-doc';
 
@@ -250,6 +252,36 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
     ).toBe(false);
   });
 
+  it('bibliothèque audio : WAV réel accepté à sa durée, faux WAV et durée mensongère refusés', () => {
+    // WAV 16 bits mono 22050 Hz de 1,2 s, comme ceux de la bibliothèque Marka.
+    const rate = 22050;
+    const samples = Math.round(1.2 * rate);
+    const bytes = Buffer.alloc(44 + samples * 2);
+    bytes.write('RIFF', 0, 'ascii');
+    bytes.writeUInt32LE(36 + samples * 2, 4);
+    bytes.write('WAVEfmt ', 8, 'ascii');
+    bytes.writeUInt32LE(16, 16);
+    bytes.writeUInt16LE(1, 20);
+    bytes.writeUInt16LE(1, 22);
+    bytes.writeUInt32LE(rate, 24);
+    bytes.writeUInt32LE(rate * 2, 28);
+    bytes.writeUInt16LE(2, 32);
+    bytes.writeUInt16LE(16, 34);
+    bytes.write('data', 36, 'ascii');
+    bytes.writeUInt32LE(samples * 2, 40);
+    const src = `data:audio/wav;base64,${bytes.toString('base64')}`;
+    expect(wavDurationSec(src)).toBeCloseTo(1.2, 3);
+    const track = { id: 'lib1', name: 'Notification claire', kind: 'sound', src, durationSec: 1.2, volume: 0.9 };
+    expect(designDocSchema.safeParse(doc({ audio: [track] })).success).toBe(true);
+    expect(audioExtension(track)).toBe('wav');
+    // Durée déclarée sans rapport avec le fichier.
+    expect(designDocSchema.safeParse(doc({ audio: [{ ...track, durationSec: 60 }] })).success).toBe(false);
+    // Texte renommé en WAV.
+    const fake = `data:audio/wav;base64,${Buffer.from('pas un wav du tout, juste du texte').toString('base64')}`;
+    expect(wavDurationSec(fake)).toBeNull();
+    expect(designDocSchema.safeParse(doc({ audio: [{ ...track, src: fake }] })).success).toBe(false);
+  });
+
   it('vidéo : clip borné, rognage cohérent, timeline et affiche au rendu', () => {
     const clip = {
       id: 'v1',
@@ -314,6 +346,37 @@ describe('document Studio — animation, lien, alt, page masquée', () => {
       ).success,
     ).toBe(false);
     expect(designDocSchema.safeParse(withClip([], { durationSec: 500 })).success).toBe(false);
+    // Transition de page bornée : type connu, 0,2 à 2 s, null accepté.
+    expect(
+      designDocSchema.parse(withClip([], { transition: { kind: 'wipe', durationSec: 0.6 } }))
+        .pages[0].transition,
+    ).toEqual({ kind: 'wipe', durationSec: 0.6 });
+    expect(designDocSchema.safeParse(withClip([], { transition: null })).success).toBe(true);
+    expect(
+      designDocSchema.safeParse(withClip([], { transition: { kind: 'spin', durationSec: 0.6 } }))
+        .success,
+    ).toBe(false);
+    expect(
+      designDocSchema.safeParse(withClip([], { transition: { kind: 'fade', durationSec: 9 } }))
+        .success,
+    ).toBe(false);
+    // Sous-titre de page borné : 240 caractères, style et taille connus.
+    const captioned = designDocSchema.parse(
+      withClip([], { caption: { text: 'Bienvenue chez nous', style: 'amber', size: 'l' }, durationSec: 4 }),
+    );
+    expect(captioned.pages[0].caption).toEqual({ text: 'Bienvenue chez nous', style: 'amber', size: 'l' });
+    expect(
+      designDocSchema.safeParse(withClip([], { caption: { text: 'x'.repeat(241), style: 'band', size: 'm' } })).success,
+    ).toBe(false);
+    expect(
+      designDocSchema.safeParse(withClip([], { caption: { text: 'Ok', style: 'neon', size: 'm' } })).success,
+    ).toBe(false);
+    // Incrusté seulement sur demande (GIF), jamais dans l'image fixe.
+    expect(renderDesignPage(captioned, 0, { captions: true })).toContain('data-caption="amber"');
+    expect(renderDesignPage(captioned, 0, {})).not.toContain('data-caption');
+    // SRT calé sur la durée réelle de la page.
+    expect(captionsSrt(captioned, [0])).toBe('1\n00:00:00,000 --> 00:00:04,000\nBienvenue chez nous\n');
+    expect(captionsSrt(designDocSchema.parse(withClip([])), [0])).toBe('');
   });
 
   it('maquette : cadre borné, image posée dans la zone du support au rendu', () => {

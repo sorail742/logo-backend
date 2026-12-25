@@ -13,7 +13,7 @@ import type {
   TextElement,
   VideoElement,
 } from './design-doc';
-import { listMarkerGlyph } from './design-doc';
+import { captionLayout, listMarkerGlyph, pageCaption } from './design-doc';
 import { closestWeight, CUSTOM_FONT_ASCENT, CUSTOM_FONT_DESCENT, getFont, isCustomFontId, parseCustomFont, shapeText, type TextStyle } from './fonts';
 import { adjustFilter, effectsFilter, isNeutral, photoPlacement, vignetteGradient } from './photo';
 import { escapeXml } from './svg';
@@ -861,11 +861,23 @@ export function pageNeedsRaster(page: DesignPage) {
 export function renderDesignPage(
   doc: DesignDoc,
   pageIndex: number,
-  options: { bleed?: number; projectName?: string; date?: Date; frameTimeMs?: number } = {},
+  options: { bleed?: number; projectName?: string; date?: Date; frameTimeMs?: number; captions?: boolean } = {},
 ) {
   const page = doc.pages[pageIndex] ?? doc.pages[0];
   const bleed = options.bleed ?? 0;
   const width = doc.width + bleed * 2;
   const height = doc.height + bleed * 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${n(-bleed)} ${n(-bleed)} ${n(width)} ${n(height)}" width="${n(width)}" height="${n(height)}">${renderBackground(page, doc, bleed)}${page.elements.map((el) => renderElement(el, { page: pageIndex + 1, pages: doc.pages.length, projectName: options.projectName, date: options.date, fonts: doc.fonts, frameTimeMs: options.frameTimeMs })).join('')}</svg>`;
+  const caption = options.captions ? pageCaption(page) : null;
+  let captionSvg = '';
+  if (caption) {
+    const box = captionLayout(caption, doc.width, doc.height);
+    const style = { fontId: 'montserrat', weight: closestWeight('montserrat', 700), size: box.fontSize };
+    const paths = box.lines
+      .map((line, i) => shapeText(line, style).toPath(doc.width / 2, box.y + box.padY + box.fontSize * 0.85 + i * box.lineHeight, 'middle'))
+      .filter(Boolean)
+      .map((d) => `<path d="${d}"/>`)
+      .join('');
+    captionSvg = `<g data-caption="${caption.style}"><rect x="${n(box.x)}" y="${n(box.y)}" width="${n(box.width)}" height="${n(box.height)}" rx="${n(box.radius)}" fill="${box.fill}" fill-opacity="${box.fillOpacity}"/><g fill="${box.color}">${paths}</g></g>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${n(-bleed)} ${n(-bleed)} ${n(width)} ${n(height)}" width="${n(width)}" height="${n(height)}">${renderBackground(page, doc, bleed)}${page.elements.map((el) => renderElement(el, { page: pageIndex + 1, pages: doc.pages.length, projectName: options.projectName, date: options.date, fonts: doc.fonts, frameTimeMs: options.frameTimeMs })).join('')}${captionSvg}</svg>`;
 }
