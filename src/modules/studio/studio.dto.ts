@@ -168,8 +168,8 @@ export class FavoriteStudioDesignDto {
 
 export class ExportStudioDesignDto {
   @Transform(normalizeEnum)
-  @IsIn(['pdf', 'svg', 'jpg'])
-  format!: 'pdf' | 'svg' | 'jpg';
+  @IsIn(['pdf', 'svg', 'jpg', 'gif'])
+  format!: 'pdf' | 'svg' | 'jpg' | 'gif';
 
   @ApiPropertyOptional({
     description:
@@ -206,6 +206,24 @@ export class ExportStudioDesignDto {
   @Min(40)
   @Max(100)
   quality?: number;
+
+  @ApiPropertyOptional({
+    description: 'GIF animé : durée par page en secondes (0,5 à 4) ; 2 par défaut',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0.5)
+  @Max(4)
+  gifSeconds?: number;
+
+  @ApiPropertyOptional({
+    description: 'GIF animé : côté le plus long en px (240 à 720) ; 720 par défaut',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(240)
+  @Max(720)
+  gifSide?: number;
 }
 
 /** Traduction des textes d'une création (FR ↔ EN, jamais de fait inventé). */
