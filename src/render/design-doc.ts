@@ -430,12 +430,62 @@ export const pageSchema = z.object({
   notes: z.string().max(2000).optional(),
   /** Durée de la page dans la timeline vidéo, en secondes. */
   durationSec: num(1, 120).optional(),
+  /** Transition vers cette page (présentation et GIF) : null = aucune, absent = préférence. */
+  transition: z
+    .object({ kind: z.enum(['fade', 'slide', 'zoom', 'wipe']), durationSec: num(0.2, 2) })
+    .nullable()
+    .optional(),
+  /** Sous-titre vidéo de la page (présentation, GIF incrusté, SRT) : texte réel borné. */
+  caption: z
+    .object({
+      text: z.string().max(240),
+      style: z.enum(['band', 'light', 'amber']),
+      size: z.enum(['m', 'l']),
+    })
+    .optional(),
   background: paintSchema,
   elements: z.array(elementSchema).max(MAX_ELEMENTS_PER_PAGE),
 });
 
 const AUDIO_DATA_URL =
   /^data:audio\/(mpeg|mp4|ogg|webm|wav|x-wav)(?:;codecs=[\w.-]+)?;base64,[A-Za-z0-9+/=]+$/;
+
+/**
+ * Durée réelle d'une piste WAV intégrée, lue dans son en-tête RIFF (blocs
+ * fmt et data parcourus, jamais la durée déclarée). Retourne null si le
+ * fichier n'est pas un WAV lisible : la bibliothèque audio Marka génère de
+ * vrais WAV, un faux fichier renommé est refusé avant tout export.
+ */
+export function wavDurationSec(src: string): number | null {
+  const payload = src.split(',')[1];
+  if (!payload) return null;
+  let bytes: Buffer;
+  try {
+    bytes = Buffer.from(payload, 'base64');
+  } catch {
+    return null;
+  }
+  if (bytes.length < 44) return null;
+  if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') return null;
+  let byteRate = 0;
+  let dataBytes = -1;
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const chunk = bytes.toString('ascii', offset, offset + 4);
+    const size = bytes.readUInt32LE(offset + 4);
+    if (chunk === 'fmt ' && size >= 16 && offset + 8 + 16 <= bytes.length) {
+      byteRate = bytes.readUInt32LE(offset + 8 + 8);
+    }
+    if (chunk === 'data') {
+      dataBytes = Math.min(size, bytes.length - (offset + 8));
+      if (size > bytes.length - (offset + 8)) return null;
+      break;
+    }
+    offset += 8 + size + (size % 2);
+  }
+  if (!byteRate || dataBytes < 0) return null;
+  return dataBytes / byteRate;
+}
 
 /**
  * Piste audio façon Canva, incluse : voix off enregistrée, musique ou son
@@ -466,7 +516,13 @@ export const audioTrackSchema = z
   .refine(
     (t) => t.endSec === undefined || (t.endSec > (t.startSec ?? 0) && t.endSec <= t.durationSec + 0.5),
     'Fin de rognage incohérente',
-  );
+  )
+  .refine((t) => {
+    // WAV (bibliothèque Marka et imports) : en-tête réel et durée cohérente.
+    if (!/^data:audio\/(wav|x-wav);/.test(t.src)) return true;
+    const real = wavDurationSec(t.src);
+    return real !== null && Math.abs(real - t.durationSec) <= Math.max(0.6, t.durationSec * 0.05);
+  }, 'Fichier WAV illisible ou durée incohérente');
 export type AudioTrack = z.infer<typeof audioTrackSchema>;
 
 /** Extension de fichier d'une piste, d'après son type intégré. */
@@ -536,6 +592,95 @@ export function pageDuration(page: DesignPage): number {
       Math.max(...clips.map((el) => Math.max(0.1, (el.endSec ?? el.durationSec) - (el.startSec ?? 0)))),
     );
   return 5;
+}
+
+export type PageCaption = NonNullable<DesignPage['caption']>;
+
+/** Sous-titre réglé d'une page, borné comme le front, ou null si vide. */
+export function pageCaption(page: DesignPage): PageCaption | null {
+  const text = page.caption?.text.replace(/\s+/g, ' ').trim().slice(0, 240);
+  if (!text || !page.caption) return null;
+  return { text, style: page.caption.style, size: page.caption.size };
+}
+
+export interface CaptionLayout {
+  lines: string[];
+  fontSize: number;
+  lineHeight: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  padY: number;
+  radius: number;
+  fill: string;
+  fillOpacity: number;
+  color: string;
+}
+
+/** Géométrie du sous-titre incrusté, identique au front (lib/studio/video.ts). */
+export function captionLayout(caption: PageCaption, pageWidth: number, pageHeight: number): CaptionLayout {
+  const fontSize = Math.max(16, Math.min(pageWidth, pageHeight) * (caption.size === 'l' ? 0.052 : 0.04));
+  const lineHeight = fontSize * 1.3;
+  const maxTextWidth = pageWidth * 0.82;
+  const maxChars = Math.max(8, Math.floor(maxTextWidth / (fontSize * 0.52)));
+  const lines: string[] = [];
+  let line = '';
+  for (const word of caption.text.split(' ')) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && candidate.length > maxChars) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = candidate;
+    }
+  }
+  if (line) lines.push(line);
+  const shown = lines.slice(0, 3);
+  if (lines.length > 3) shown[2] = `${shown[2].slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
+  const padX = fontSize * 0.7;
+  const padY = fontSize * 0.5;
+  const textWidth = Math.min(maxTextWidth, Math.max(...shown.map((l) => l.length)) * fontSize * 0.52);
+  const width = Math.min(pageWidth * 0.92, textWidth + padX * 2);
+  const height = shown.length * lineHeight + padY * 2;
+  const palette =
+    caption.style === 'light'
+      ? { fill: '#ffffff', fillOpacity: 0.94, color: '#052e22' }
+      : caption.style === 'amber'
+        ? { fill: '#f59e0b', fillOpacity: 0.97, color: '#052e22' }
+        : { fill: '#052e22', fillOpacity: 0.88, color: '#ffffff' };
+  return {
+    lines: shown,
+    fontSize,
+    lineHeight,
+    x: (pageWidth - width) / 2,
+    y: pageHeight - height - pageHeight * 0.045,
+    width,
+    height,
+    padY,
+    radius: fontSize * 0.45,
+    ...palette,
+  };
+}
+
+const srtTime = (seconds: number) => {
+  const ms = Math.round(seconds * 1000);
+  const pad = (value: number, size = 2) => String(value).padStart(size, '0');
+  return `${pad(Math.floor(ms / 3_600_000))}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
+};
+
+/** Fichier de sous-titres SRT calé sur les durées réelles des pages choisies. */
+export function captionsSrt(doc: DesignDoc, pages: number[]): string {
+  const blocks: string[] = [];
+  let at = 0;
+  for (const i of pages) {
+    const page = doc.pages[i];
+    const duration = pageDuration(page);
+    const caption = pageCaption(page);
+    if (caption) blocks.push(`${blocks.length + 1}\n${srtTime(at)} --> ${srtTime(at + duration)}\n${caption.text}`);
+    at += duration;
+  }
+  return blocks.length ? `${blocks.join('\n\n')}\n` : '';
 }
 
 /** Police importée façon Canva, incluse : TTF, OTF, WOFF ou WOFF2 vérifié par signature et analyse réelle. */

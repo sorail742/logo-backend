@@ -1,4 +1,4 @@
-import { animationFrame, encodeGif, planGif, type RgbaFrame } from './gif';
+import { animationFrame, blendTransition, encodeGif, planGif, transitionProgress, type RgbaFrame } from './gif';
 
 // Encodeur GIF propre (palette médiane + LZW) : signature, images, boucle,
 // transparence et bornes du plan vérifiés sur de vrais octets.
@@ -93,6 +93,34 @@ describe('plan GIF borné', () => {
     expect(planGif(10, 3).totalFrames).toBe(60);
     expect(planGif(30, 3).totalFrames).toBeLessThanOrEqual(60);
     expect(planGif(1, 99).framesPerPage).toBe(40);
+  });
+});
+
+describe('transitions de page dans le GIF', () => {
+  const green = frame(4, 2, () => [0, 128, 0, 255]);
+  const amber = frame(4, 2, () => [255, 176, 0, 255]);
+  const px = (f: RgbaFrame, x: number) => Array.from(f.data.slice(x * 4, x * 4 + 3));
+
+  it('fondu, glissement, balayage et zoom composent réellement les deux pages', () => {
+    expect(px(blendTransition(green, amber, 'fade', 0), 0)).toEqual([0, 128, 0]);
+    expect(px(blendTransition(green, amber, 'fade', 1), 0)).toEqual([255, 176, 0]);
+    const mid = blendTransition(green, amber, 'fade', 0.5);
+    expect(px(mid, 0)[0]).toBeGreaterThan(100);
+    expect(px(mid, 0)[0]).toBeLessThan(160);
+    const slide = blendTransition(green, amber, 'slide', 0.5);
+    expect(px(slide, 0)).toEqual([0, 128, 0]);
+    expect(px(slide, 3)).toEqual([255, 176, 0]);
+    const wipe = blendTransition(green, amber, 'wipe', 0.5);
+    expect(px(wipe, 0)).toEqual([255, 176, 0]);
+    expect(px(wipe, 3)).toEqual([0, 128, 0]);
+    const zoom = blendTransition(green, amber, 'zoom', 0.5);
+    expect(px(zoom, 1)[0]).toBeGreaterThan(100);
+  });
+
+  it('avancement borné par la durée réglée et par la page', () => {
+    expect(transitionProgress({ durationSec: 0.6 }, 300, 2)).toBeCloseTo(0.5);
+    expect(transitionProgress({ durationSec: 2 }, 5000, 2)).toBe(1);
+    expect(transitionProgress({ durationSec: 99 }, 900, 1)).toBe(1);
   });
 });
 

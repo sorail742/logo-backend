@@ -6,19 +6,21 @@ import { slugify } from '../../common/utils/slug.util';
 import { renderDesignPage } from '../../render/design';
 import {
   audioExtension,
+  captionsSrt,
   designDocSchema,
   designNotesText,
   exportableAudio,
   exportableGifs,
   exportablePageIndices,
   exportableVideos,
+  pageCaption,
   pageDuration,
   videoExtension,
   type DesignDoc,
 } from '../../render/design-doc';
 import { designToPdf } from '../../render/design-pdf';
 import { svgToJpeg, svgToPixels } from '../../render/raster';
-import { encodeGif, planGif, type RgbaFrame } from '../../render/gif';
+import { blendTransition, encodeGif, planGif, transitionProgress, type RgbaFrame } from '../../render/gif';
 import { createZip, type ZipEntry } from '../../render/zip';
 import { EXPORT_RETENTION_DAYS } from '../logos/logo-export.service';
 import type { StudioExportInput } from './studio.service';
@@ -83,13 +85,18 @@ export async function buildStudioExport(
     const side = Math.min(720, Math.max(240, Math.round(input.gifSide ?? 720)));
     const plan = planGif(pages.length, seconds);
     const frames: RgbaFrame[] = [];
-    for (const index of pages) {
+    for (const [at, index] of pages.entries()) {
+      const previous = at > 0 ? frames[frames.length - 1] : undefined;
+      const transition = doc.pages[index]?.transition ?? null;
       for (let step = 0; step < plan.framesPerPage; step++) {
-        const svg = renderDesignPage(doc, index, {
-          projectName,
-          frameTimeMs: (step / plan.framesPerPage) * seconds * 1000,
-        });
-        frames.push(svgToPixels(svg, { size: side }));
+        const tMs = (step / plan.framesPerPage) * seconds * 1000;
+        const svg = renderDesignPage(doc, index, { projectName, frameTimeMs: tMs, captions: true });
+        const frame = svgToPixels(svg, { size: side });
+        frames.push(
+          previous && transition
+            ? blendTransition(previous, frame, transition.kind, transitionProgress(transition, tMs, seconds))
+            : frame,
+        );
       }
     }
     return {
@@ -143,7 +150,8 @@ export async function buildStudioExport(
   // l'ouverture. JPG : image fixe (première image du GIF), donc le fichier
   // animé d'origine voyage dans le ZIP pour ne rien perdre.
   const joinedGifs = input.format === 'jpg' ? gifs : [];
-  if (pages.length === 1 && !notes && !audio.length && !videos.length && !joinedGifs.length) {
+  const srt = captionsSrt(doc, pages);
+  if (pages.length === 1 && !notes && !audio.length && !videos.length && !joinedGifs.length && !srt) {
     return {
       data: renderPage(pages[0]),
       fileName: `${slug}.${extension}`,
@@ -179,9 +187,18 @@ export async function buildStudioExport(
   if (manifest.length) entries.push({ path: `${slug}/audio.txt`, data: `${manifest.join('\n')}\n` });
   // Vidéo jointe telle quelle (décodée de la data URL bornée) + manifeste
   // avec la timeline, pour remonter le montage ailleurs.
-  if (videos.length) {
+  if (videos.length || srt) {
     const videoManifest: string[] = [
-      `Timeline : ${pages.map((i) => `page ${i + 1} ${pageDuration(doc.pages[i]).toFixed(1)} s`).join(', ')}`,
+      `Timeline : ${pages
+        .map(
+          (i) =>
+            `page ${i + 1} ${pageDuration(doc.pages[i]).toFixed(1)} s` +
+            (doc.pages[i].transition
+              ? `, transition ${doc.pages[i].transition.kind} ${doc.pages[i].transition.durationSec.toFixed(1)} s`
+              : '') +
+            (pageCaption(doc.pages[i]) ? `, sous-titre « ${pageCaption(doc.pages[i])!.text} »` : ''),
+        )
+        .join(', ')}`,
     ];
     videos.forEach(({ el, pageIndex }, i) => {
       const file = `${slug}-video-${i + 1}.${videoExtension(el)}`;
@@ -196,6 +213,7 @@ export async function buildStudioExport(
       );
     });
     entries.push({ path: `${slug}/video.txt`, data: `${videoManifest.join('\n')}\n` });
+    if (srt) entries.push({ path: `${slug}/${slug}-sous-titres.srt`, data: srt });
   }
   if (joinedGifs.length) {
     const gifManifest: string[] = [];
