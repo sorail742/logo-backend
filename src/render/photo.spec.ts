@@ -31,6 +31,48 @@ import {
   thermalTable,
   infraredMatrix,
   nightMatrix,
+  cartoonLevels,
+  cartoonSaturation,
+  cartoonInkGain,
+  engravingCell,
+  stainedGlassCell,
+  stainedGlassLead,
+  pastelWobble,
+  pastelFrequency,
+  pastelTable,
+  pastelGrain,
+  pointillismCell,
+  pointillismGap,
+  pointillismSaturation,
+  crossStitchCell,
+  crossStitchSaturation,
+  risographOffset,
+  risographBleed,
+  bogolanTable,
+  linocutTable,
+  linocutRoughness,
+  batikLevels,
+  batikTable,
+  batikCrackleTable,
+  batikCrackle,
+  batikWobble,
+  chalkboardTable,
+  chalkboardDustTable,
+  chalkboardDust,
+  chalkboardWobble,
+  anaglyphShift,
+  anaglyphSaturation,
+  glitterFrequency,
+  glitterThreshold,
+  rainFrequency,
+  rainStretch,
+  rainThreshold,
+  snowFrequency,
+  snowBlur,
+  snowThreshold,
+  confettiFrequency,
+  confettiThreshold,
+  cyanotypeTable,
   LUT_SIZE,
   PHOTO_PRESETS,
   photoPlacement,
@@ -747,6 +789,617 @@ describe('retouche photo', () => {
     }
     expect(isNeutral({ night: 0 })).toBe(true);
     expect(isNeutral({ night: 10 })).toBe(false);
+  });
+
+  it('dessin animé : aplats saturés cernés d\'encre sombre', () => {
+    expect(cartoonLevels(0)).toBe(11);
+    expect(cartoonLevels(100)).toBe(5);
+    expect(cartoonSaturation(0)).toBe(1);
+    expect(cartoonSaturation(100)).toBeCloseTo(1.55, 5);
+    expect(cartoonInkGain(100)).toBeGreaterThan(cartoonInkGain(0));
+    // Trois bandes de couleurs mates. À pleine force, l'intérieur devient
+    // un aplat saturé en niveaux francs et la frontière entre deux bandes
+    // est cernée d'encre sombre ; sans réglage rien ne bouge.
+    const bands = ['#7a9a4d', '#4d7a9a', '#9a4d7a']
+      .map((fill, i) => `<rect x="${i * 21}" width="21" height="${H}" fill="${fill}"/>`)
+      .join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${bands}</svg>`;
+    const src = `data:image/png;base64,${svgToPng(svg, { size: W }).toString('base64')}`;
+    const drawn = photo({ src, adjust: { cartoon: 100 } });
+    const inside = pixel(drawn, 10, 24);
+    const spread = Math.max(...inside) - Math.min(...inside);
+    expect(spread).toBeGreaterThan(0x9a - 0x4d);
+    for (const channel of inside) {
+      const nearest = Math.round(channel / 63.75) * 63.75;
+      expect(Math.abs(channel - nearest)).toBeLessThan(3);
+    }
+    const ink = pixel(drawn, 21, 24);
+    expect(Math.max(...ink)).toBeLessThan(Math.max(...inside) - 40);
+    expect(pixel(photo({ src }), 10, 24)).toEqual([0x7a, 0x9a, 0x4d]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(drawn)).success).toBe(true);
+    for (const adjust of [{ cartoon: 101 }, { cartoon: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ cartoon: 0 })).toBe(true);
+    expect(isNeutral({ cartoon: 10 })).toBe(false);
+  });
+
+  it('gravure : hachures croisées dont la densité suit l\'ombre', () => {
+    expect(engravingCell(1000)).toBeCloseTo(30);
+    expect(engravingCell(64)).toBe(8);
+    // Part de pixels noirs sur toute la page rendue par resvg.
+    const blackShare = (el: ImageElement) => {
+      const image = new Resvg(renderDesignPage(page(el), 0), {
+        font: { loadSystemFonts: false },
+      }).render();
+      let black = 0;
+      let total = 0;
+      for (let i = 0; i < image.pixels.length; i += 4) {
+        total++;
+        if (image.pixels[i] < 40) black++;
+      }
+      return black / total;
+    };
+    // Blanc plein : papier sans hachure. Noir plein : encre partout.
+    expect(blackShare(photo({ src: solid('#ffffff'), adjust: { engraving: 100 } }))).toBe(0);
+    expect(blackShare(photo({ src: solid('#000000'), adjust: { engraving: 100 } }))).toBeGreaterThan(0.99);
+    // Gris moyen : environ la moitié en hachures. Clair : traits épars.
+    // Sombre : hachures croisées presque pleines, plus denses que le gris.
+    const mid = blackShare(photo({ src: solid('#808080'), adjust: { engraving: 100 } }));
+    expect(mid).toBeGreaterThan(0.3);
+    expect(mid).toBeLessThan(0.7);
+    const light = blackShare(photo({ src: solid('#d9d9d9'), adjust: { engraving: 100 } }));
+    expect(light).toBeGreaterThan(0.02);
+    expect(light).toBeLessThan(mid);
+    const dark = blackShare(photo({ src: solid('#333333'), adjust: { engraving: 100 } }));
+    expect(dark).toBeGreaterThan(0.8);
+    // Sans réglage, la photo reste unie.
+    expect(pixel(photo({ src: solid('#808080') }), 3, 3)).toEqual([128, 128, 128]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    const gray = photo({ src: solid('#808080'), adjust: { engraving: 100 } });
+    expect(designDocSchema.safeParse(page(gray)).success).toBe(true);
+    for (const adjust of [{ engraving: 101 }, { engraving: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ engraving: 0 })).toBe(true);
+    expect(isNeutral({ engraving: 10 })).toBe(false);
+  });
+
+  it('vitrail : carreaux colorés sertis de plomb sombre', () => {
+    expect(stainedGlassCell(1000, 100)).toBeCloseTo(80);
+    expect(stainedGlassCell(1000, 0)).toBeCloseTo(25);
+    expect(stainedGlassCell(64, 100)).toBe(10);
+    expect(stainedGlassLead(80)).toBeCloseTo(7.2);
+    expect(stainedGlassLead(10)).toBe(1);
+    // Rouge plein : intérieur de carreau rouge franc, plomb sombre au bord.
+    const red = photo({ src: solid('#cc3322'), adjust: { stainedGlass: 100 } });
+    const inside = pixel(red, 5, 5);
+    expect(inside[0]).toBeGreaterThan(180);
+    expect(inside[1]).toBeLessThan(90);
+    expect(inside[2]).toBeLessThan(90);
+    const lead = pixel(red, 0, 5);
+    expect(Math.max(...lead)).toBeLessThan(70);
+    // Part de plomb sur la page : présente mais minoritaire.
+    const image = new Resvg(renderDesignPage(page(red), 0), {
+      font: { loadSystemFonts: false },
+    }).render();
+    let dark = 0;
+    let total = 0;
+    for (let i = 0; i < image.pixels.length; i += 4) {
+      total++;
+      if (image.pixels[i] < 70 && image.pixels[i + 1] < 70) dark++;
+    }
+    expect(dark / total).toBeGreaterThan(0.08);
+    expect(dark / total).toBeLessThan(0.45);
+    // Deux moitiés rouge et bleue : chaque carreau garde sa couleur.
+    const halves = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W / 2}" height="${H}" fill="#ff0000"/><rect x="${W / 2}" width="${W / 2}" height="${H}" fill="#0000ff"/></svg>`;
+    const src = `data:image/png;base64,${svgToPng(halves, { size: W }).toString('base64')}`;
+    const glass = photo({ src, adjust: { stainedGlass: 100 } });
+    expect(pixel(glass, 5, 5)[0]).toBeGreaterThan(180);
+    expect(pixel(glass, W - 9, 5)[2]).toBeGreaterThan(180);
+    // Sans réglage, la photo reste unie.
+    expect(pixel(photo({ src: solid('#cc3322') }), 0, 5)).toEqual([204, 51, 34]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(red)).success).toBe(true);
+    for (const adjust of [{ stainedGlass: 101 }, { stainedGlass: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ stainedGlass: 0 })).toBe(true);
+    expect(isNeutral({ stainedGlass: 10 })).toBe(false);
+  });
+
+  it('pastel : craies mates sur papier grainé, contours tremblés', () => {
+    expect(pastelWobble(1000, 100)).toBeCloseTo(12);
+    expect(pastelWobble(64, 100)).toBe(1.5);
+    expect(pastelFrequency(1000)).toBeCloseTo(0.018);
+    expect(pastelTable(100)[0]).toBeCloseTo(0.1);
+    expect(pastelTable(100)[8]).toBeCloseTo(0.96);
+    expect(pastelTable(0)[0]).toBe(0);
+    expect(pastelGrain(100)).toBeCloseTo(0.32);
+    // Rouge sombre plein : ton mat relevé vers le papier, rouge dominant,
+    // et le grain du papier fait varier les pixels d'une zone unie.
+    const chalk = photo({ src: solid('#8a2015'), adjust: { pastel: 100 } });
+    const image = new Resvg(renderDesignPage(page(chalk), 0), {
+      font: { loadSystemFonts: false },
+    }).render();
+    const reds: number[] = [];
+    let green = 0;
+    let total = 0;
+    for (let i = 0; i < image.pixels.length; i += 4) {
+      reds.push(image.pixels[i]);
+      green += image.pixels[i + 1];
+      total++;
+    }
+    const meanRed = reds.reduce((a, b) => a + b, 0) / total;
+    const spread = Math.max(...reds) - Math.min(...reds);
+    expect(meanRed).toBeGreaterThan(120);
+    expect(green / total).toBeGreaterThan(45);
+    expect(green / total).toBeLessThan(meanRed);
+    expect(spread).toBeGreaterThan(25);
+    // Deux moitiés rouge et bleue : chaque craie garde sa couleur.
+    const halves = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W / 2}" height="${H}" fill="#cc3322"/><rect x="${W / 2}" width="${W / 2}" height="${H}" fill="#2244cc"/></svg>`;
+    const src = `data:image/png;base64,${svgToPng(halves, { size: W }).toString('base64')}`;
+    const drawn = photo({ src, adjust: { pastel: 100 } });
+    expect(pixel(drawn, 8, H / 2)[0]).toBeGreaterThan(pixel(drawn, 8, H / 2)[2]);
+    expect(pixel(drawn, W - 9, H / 2)[2]).toBeGreaterThan(pixel(drawn, W - 9, H / 2)[0]);
+    // Sans réglage, la photo reste unie et sans grain.
+    expect(pixel(photo({ src: solid('#8a2015') }), 0, 5)).toEqual([138, 32, 21]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(chalk)).success).toBe(true);
+    for (const adjust of [{ pastel: 101 }, { pastel: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ pastel: 0 })).toBe(true);
+    expect(isNeutral({ pastel: 10 })).toBe(false);
+  });
+
+  it('pointillisme : points de couleur sur papier crème', () => {
+    expect(pointillismCell(1000, 100)).toBeCloseTo(65);
+    expect(pointillismCell(64, 100)).toBe(8);
+    expect(pointillismGap(50)).toBeCloseTo(9);
+    expect(pointillismSaturation(100)).toBeCloseTo(1.35);
+    expect(pointillismSaturation(0)).toBe(1);
+    // Rouge plein : le centre d'un point garde le rouge franc, le papier
+    // crème reste visible entre les points.
+    const canvas = photo({ src: solid('#cc3322'), adjust: { pointillism: 100 } });
+    const dot = pixel(canvas, 12, 20);
+    expect(dot[0]).toBeGreaterThan(150);
+    expect(dot[1]).toBeLessThan(110);
+    const paper = pixel(canvas, 8, 20);
+    expect(paper[1]).toBeGreaterThan(180);
+    expect(paper[2]).toBeGreaterThan(150);
+    // Deux moitiés rouge et bleue : chaque point garde sa couleur.
+    const halves = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W / 2}" height="${H}" fill="#cc3322"/><rect x="${W / 2}" width="${W / 2}" height="${H}" fill="#2244cc"/></svg>`;
+    const src = `data:image/png;base64,${svgToPng(halves, { size: W }).toString('base64')}`;
+    const dotted = photo({ src, adjust: { pointillism: 100 } });
+    expect(pixel(dotted, 12, 20)[0]).toBeGreaterThan(pixel(dotted, 12, 20)[2]);
+    expect(pixel(dotted, 52, 20)[2]).toBeGreaterThan(pixel(dotted, 52, 20)[0]);
+    // Sans réglage, aucun papier ne traverse la photo unie.
+    expect(pixel(photo({ src: solid('#cc3322') }), 8, 20)).toEqual([204, 51, 34]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(canvas)).success).toBe(true);
+    for (const adjust of [{ pointillism: 101 }, { pointillism: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ pointillism: 0 })).toBe(true);
+    expect(isNeutral({ pointillism: 10 })).toBe(false);
+  });
+
+
+  it('broderie : croix de fil coloré sur toile crème', () => {
+    expect(crossStitchCell(1000, 100)).toBeCloseTo(80);
+    expect(crossStitchCell(64, 100)).toBe(10);
+    expect(crossStitchSaturation(100)).toBeCloseTo(1.25);
+    expect(crossStitchSaturation(0)).toBe(1);
+    // Rouge plein : le centre et le bras diagonal d'une croix gardent le
+    // rouge du fil, la toile crème reste visible entre les bras.
+    const canvas = photo({ src: solid('#cc3322'), adjust: { crossStitch: 100 } });
+    const centre = pixel(canvas, 5, 5);
+    expect(centre[0]).toBeGreaterThan(150);
+    expect(centre[1]).toBeLessThan(110);
+    const arm = pixel(canvas, 1, 1);
+    expect(arm[0]).toBeGreaterThan(150);
+    expect(arm[1]).toBeLessThan(110);
+    const cloth = pixel(canvas, 5, 1);
+    expect(cloth[1]).toBeGreaterThan(180);
+    expect(cloth[2]).toBeGreaterThan(150);
+    // Deux moitiés rouge et bleue : chaque croix garde sa couleur de fil.
+    const halves = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W / 2}" height="${H}" fill="#cc3322"/><rect x="${W / 2}" width="${W / 2}" height="${H}" fill="#2244cc"/></svg>`;
+    const src = `data:image/png;base64,${svgToPng(halves, { size: W }).toString('base64')}`;
+    const stitched = photo({ src, adjust: { crossStitch: 100 } });
+    expect(pixel(stitched, 15, 25)[0]).toBeGreaterThan(pixel(stitched, 15, 25)[2]);
+    expect(pixel(stitched, 55, 25)[2]).toBeGreaterThan(pixel(stitched, 55, 25)[0]);
+    // Sans réglage, aucune toile ne traverse la photo unie.
+    expect(pixel(photo({ src: solid('#cc3322') }), 5, 1)).toEqual([204, 51, 34]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(canvas)).success).toBe(true);
+    for (const adjust of [{ crossStitch: 101 }, { crossStitch: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ crossStitch: 0 })).toBe(true);
+    expect(isNeutral({ crossStitch: 10 })).toBe(false);
+  });
+
+  it('risographie : deux encres décalées sur papier crème', () => {
+    expect(risographOffset(1000, 100)).toBeCloseTo(12);
+    expect(risographOffset(64, 100)).toBe(1);
+    expect(risographBleed(1000, 100)).toBeCloseTo(2.5);
+    expect(risographBleed(64, 0)).toBe(0.4);
+    const filter = adjustFilter('f', { risograph: 100 }, 1000) ?? '';
+    expect(filter).toContain('dx="12"');
+    expect(filter).toContain('dy="-7.2"');
+    expect(filter).toContain('#0e6e5c');
+    expect(filter).toContain('#e4572e');
+    // Noir plein : les ombres partent en encre verte profonde.
+    const dark = pixel(photo({ src: solid('#000000'), adjust: { risograph: 100 } }), 32, 24);
+    expect(dark[1]).toBeGreaterThan(dark[0]);
+    expect(dark[1]).toBeGreaterThan(dark[2]);
+    expect(dark[0]).toBeLessThan(60);
+    // Blanc plein : le papier crème reste, sans encre.
+    const light = pixel(photo({ src: solid('#ffffff'), adjust: { risograph: 100 } }), 32, 24);
+    expect(light[0]).toBeGreaterThan(220);
+    expect(light[1]).toBeGreaterThan(200);
+    expect(light[2]).toBeGreaterThan(170);
+    expect(light[0]).toBeGreaterThan(light[2]);
+    // Gris moyen : les tons moyens partent en encre corail chaude.
+    const mid = pixel(photo({ src: solid('#808080'), adjust: { risograph: 100 } }), 32, 24);
+    expect(mid[0]).toBeGreaterThan(mid[1]);
+    expect(mid[1]).toBeGreaterThan(mid[2]);
+    // Sans réglage, aucun papier ne traverse la photo unie.
+    expect(pixel(photo({ src: solid('#808080') }), 32, 24)).toEqual([128, 128, 128]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(photo({ adjust: { risograph: 100 } }))).success).toBe(true);
+    for (const adjust of [{ risograph: 101 }, { risograph: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ risograph: 0 })).toBe(true);
+    expect(isNeutral({ risograph: 10 })).toBe(false);
+    expect(PHOTO_PRESETS.some((preset) => preset.id === 'risograph')).toBe(true);
+  });
+
+  it('cyanotype : tirage bleu profond, lumières en papier crème', () => {
+    // Palette verrouillée : ombres bleu de Prusse, lumières papier crème.
+    expect(cyanotypeTable(0)).toHaveLength(17);
+    expect(cyanotypeTable(0)[0]).toBeCloseTo(10 / 255, 3);
+    expect(cyanotypeTable(2)[0]).toBeCloseTo(74 / 255, 3);
+    expect(cyanotypeTable(0)[16]).toBeCloseTo(247 / 255, 3);
+    expect(cyanotypeTable(2)[16]).toBeCloseTo(227 / 255, 3);
+    const filter = adjustFilter('f', { cyanotype: 100 }, 1000) ?? '';
+    expect(filter).toContain('cyano-map');
+    // Noir plein : bleu profond, le bleu domine nettement.
+    const dark = pixel(photo({ src: solid('#000000'), adjust: { cyanotype: 100 } }), 32, 24);
+    expect(dark[2]).toBeGreaterThan(dark[1]);
+    expect(dark[1]).toBeGreaterThan(dark[0]);
+    expect(dark[0]).toBeLessThan(40);
+    // Blanc plein : papier crème chaud, rouge au dessus du bleu.
+    const light = pixel(photo({ src: solid('#ffffff'), adjust: { cyanotype: 100 } }), 32, 24);
+    expect(light[0]).toBeGreaterThan(220);
+    expect(light[0]).toBeGreaterThan(light[2]);
+    expect(light[2]).toBeGreaterThan(190);
+    // Gris moyen : bleu clair, le bleu reste devant.
+    const mid = pixel(photo({ src: solid('#808080'), adjust: { cyanotype: 100 } }), 32, 24);
+    expect(mid[2]).toBeGreaterThan(mid[1]);
+    expect(mid[1]).toBeGreaterThan(mid[0]);
+    // Sans réglage, aucun bleu ne traverse la photo unie.
+    expect(pixel(photo({ src: solid('#808080') }), 32, 24)).toEqual([128, 128, 128]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(photo({ adjust: { cyanotype: 100 } }))).success).toBe(true);
+    for (const adjust of [{ cyanotype: 101 }, { cyanotype: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ cyanotype: 0 })).toBe(true);
+    expect(isNeutral({ cyanotype: 10 })).toBe(false);
+    expect(PHOTO_PRESETS.some((preset) => preset.id === 'cyanotype')).toBe(true);
+  });
+  it('bogolan : aplats de terre par paliers francs', () => {
+    expect(bogolanTable(0)).toHaveLength(17);
+    expect(bogolanTable(0)[0]).toBeCloseTo(38 / 255, 3);
+    expect(bogolanTable(0)[16]).toBeCloseTo(246 / 255, 3);
+    // Paliers francs : au plus cinq valeurs distinctes par canal, pas de dégradé.
+    expect(new Set(bogolanTable(0)).size).toBeLessThanOrEqual(5);
+    const filter = adjustFilter('f', { bogolan: 100 }, 1000) ?? '';
+    expect(filter).toContain('bogo-map');
+    const dark = pixel(photo({ src: solid('#000000'), adjust: { bogolan: 100 } }), 32, 24);
+    expect(dark[0]).toBeLessThan(70);
+    expect(dark[0]).toBeGreaterThan(dark[2]);
+    const light = pixel(photo({ src: solid('#ffffff'), adjust: { bogolan: 100 } }), 32, 24);
+    expect(light[0]).toBeGreaterThan(220);
+    expect(light[0]).toBeGreaterThan(light[2]);
+  });
+
+
+  it('linogravure : trois aplats francs, bords taillés à la gouge', () => {
+    expect(linocutTable(0)).toHaveLength(17);
+    expect(linocutTable(0)[0]).toBeCloseTo(18 / 255, 3);
+    expect(linocutTable(0)[16]).toBeCloseTo(247 / 255, 3);
+    // Trois aplats seulement par canal, aucun dégradé.
+    expect(new Set(linocutTable(0)).size).toBeLessThanOrEqual(3);
+    expect(new Set(linocutTable(1)).size).toBeLessThanOrEqual(3);
+    // Rugosité croissante avec la force, nulle à force zéro.
+    expect(linocutRoughness(1000, 0)).toBe(0);
+    expect(linocutRoughness(1000, 100)).toBe(12);
+    const filter = adjustFilter('f', { linocut: 100 }, 1000) ?? '';
+    expect(filter).toContain('lino-map');
+    expect(filter).toContain('feDisplacementMap');
+    // Noir en encre verte profonde : vert dominant, tons sombres.
+    const dark = pixel(photo({ src: solid('#000000'), adjust: { linocut: 100 } }), 32, 24);
+    expect(dark[1]).toBeGreaterThan(dark[0]);
+    expect(dark[1]).toBeLessThan(100);
+    // Blanc en papier crème chaud.
+    const light = pixel(photo({ src: solid('#ffffff'), adjust: { linocut: 100 } }), 32, 24);
+    expect(light[0]).toBeGreaterThan(220);
+    expect(light[0]).toBeGreaterThan(light[2]);
+    // Gris moyen en ton sauge : vert dominant, entre encre et papier.
+    const mid = pixel(photo({ src: solid('#8c8c8c'), adjust: { linocut: 100 } }), 32, 24);
+    expect(mid[1]).toBeGreaterThan(mid[0]);
+    expect(mid[1]).toBeGreaterThan(100);
+    expect(mid[1]).toBeLessThan(200);
+    // Sans réglage, la photo unie reste intacte.
+    expect(pixel(photo({ src: solid('#808080') }), 32, 24)).toEqual([128, 128, 128]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(photo({ adjust: { linocut: 100 } }))).success).toBe(true);
+    for (const adjust of [{ linocut: 101 }, { linocut: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ linocut: 0 })).toBe(true);
+    expect(isNeutral({ linocut: 10 })).toBe(false);
+    expect(PHOTO_PRESETS.some((preset) => preset.id === 'linocut')).toBe(true);
+  });
+
+
+  it('batik : aplats de teinture et veines de cire craquelée', () => {
+    expect(batikLevels(0)).toBe(7);
+    expect(batikLevels(100)).toBe(4);
+    expect(batikTable(100)).toHaveLength(17);
+    expect(batikTable(100)[0]).toBe(0);
+    expect(batikTable(100)[16]).toBe(1);
+    // Quatre aplats de teinture seulement à pleine force, aucun dégradé.
+    expect(new Set(batikTable(100)).size).toBeLessThanOrEqual(4);
+    // Craquelure : une seule veine claire étroite dans la table.
+    expect(batikCrackleTable().filter((v) => v === 1)).toHaveLength(1);
+    expect(batikCrackle(0)).toBe(0);
+    expect(batikCrackle(100)).toBe(0.5);
+    expect(batikWobble(1000, 0)).toBe(0);
+    expect(batikWobble(1000, 100)).toBe(6);
+    const filter = adjustFilter('f', { batik: 100 }, 1000) ?? '';
+    expect(filter).toContain('batik-dye');
+    expect(filter).toContain('batik-veins');
+    expect(filter).toContain('feDisplacementMap');
+    // Les couleurs de la photo restent : un vert uni reste vert dominant.
+    const green = pixel(photo({ src: solid('#1e7a4f'), adjust: { batik: 100 } }), 32, 24);
+    expect(green[1]).toBeGreaterThan(green[0]);
+    expect(green[1]).toBeGreaterThan(green[2]);
+    // Sans réglage, la photo unie reste intacte.
+    expect(pixel(photo({ src: solid('#808080') }), 32, 24)).toEqual([128, 128, 128]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(photo({ adjust: { batik: 100 } }))).success).toBe(true);
+    for (const adjust of [{ batik: 101 }, { batik: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ batik: 0 })).toBe(true);
+    expect(isNeutral({ batik: 10 })).toBe(false);
+    expect(PHOTO_PRESETS.some((preset) => preset.id === 'batik')).toBe(true);
+  });
+
+
+  it('craie sur ardoise : ardoise verte profonde et craie crème poudreuse', () => {
+    expect(chalkboardTable(1)).toHaveLength(17);
+    // Ombres en ardoise verte profonde, lumières en craie crème.
+    expect(chalkboardTable(0)[0]).toBeCloseTo(20 / 255, 3);
+    expect(chalkboardTable(1)[0]).toBeCloseTo(52 / 255, 3);
+    expect(chalkboardTable(0)[16]).toBeCloseTo(247 / 255, 3);
+    expect(chalkboardTable(2)[16]).toBeCloseTo(227 / 255, 3);
+    // Palette croissante sur chaque canal, aucun palier inversé.
+    for (const channel of [0, 1, 2] as const) {
+      const table = chalkboardTable(channel);
+      for (let i = 1; i < table.length; i++) expect(table[i]).toBeGreaterThanOrEqual(table[i - 1]);
+    }
+    // Poussière : un seul voile clair étroit dans la table.
+    expect(chalkboardDustTable().filter((v) => v === 1)).toHaveLength(1);
+    expect(chalkboardDust(0)).toBe(0);
+    expect(chalkboardDust(100)).toBe(0.35);
+    expect(chalkboardWobble(1000, 0)).toBe(0);
+    expect(chalkboardWobble(1000, 100)).toBe(8);
+    const filter = adjustFilter('f', { chalkboard: 100 }, 1000) ?? '';
+    expect(filter).toContain('chalk-map');
+    expect(filter).toContain('chalk-dust');
+    expect(filter).toContain('feDisplacementMap');
+    // Une photo sombre devient ardoise verte dominante, une claire craie crème.
+    const dark = pixel(photo({ src: solid('#202020'), adjust: { chalkboard: 100 } }), 32, 24);
+    expect(dark[1]).toBeGreaterThan(dark[0]);
+    const light = pixel(photo({ src: solid('#ffffff'), adjust: { chalkboard: 100 } }), 32, 24);
+    expect(light[0]).toBeGreaterThan(light[2]);
+    expect(light[0]).toBeGreaterThan(220);
+    // Sans réglage, la photo unie reste intacte.
+    expect(pixel(photo({ src: solid('#808080') }), 32, 24)).toEqual([128, 128, 128]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(photo({ adjust: { chalkboard: 100 } }))).success).toBe(true);
+    for (const adjust of [{ chalkboard: 101 }, { chalkboard: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ chalkboard: 0 })).toBe(true);
+    expect(isNeutral({ chalkboard: 10 })).toBe(false);
+    expect(PHOTO_PRESETS.some((preset) => preset.id === 'chalkboard')).toBe(true);
+  });
+
+  it('anaglyphe 3D : œil gauche rouge et œil droit cyan décalés', () => {
+    expect(anaglyphShift(1000, 0)).toBe(0);
+    expect(anaglyphShift(1000, 100)).toBe(18);
+    expect(anaglyphShift(500, 100)).toBe(10);
+    expect(anaglyphSaturation(0)).toBe(1);
+    expect(anaglyphSaturation(100)).toBe(1.15);
+    const filter = adjustFilter('f', { anaglyph: 100 }, 1000) ?? '';
+    expect(filter).toContain('ana-red');
+    expect(filter).toContain('ana-cyan');
+    expect(filter).toContain('feOffset');
+    // Bord franc noir et blanc : frange rouge à gauche du bord, frange cyan à droite.
+    const edgeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#000"/><rect x="32" width="32" height="${H}" fill="#fff"/></svg>`;
+    const edge = `data:image/png;base64,${svgToPng(edgeSvg, { size: W }).toString('base64')}`;
+    const left = pixel(photo({ src: edge, adjust: { anaglyph: 100 } }), 31, 24);
+    expect(left[0]).toBeGreaterThan(left[1] + 40);
+    const onEdge = pixel(photo({ src: edge, adjust: { anaglyph: 100 } }), 32, 24);
+    expect(onEdge[0]).toBeGreaterThan(onEdge[1] + 40);
+    // Bord inversé blanc puis noir : frange cyan à droite du bord.
+    const edgeSvg2 = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/><rect x="32" width="32" height="${H}" fill="#000"/></svg>`;
+    const edge2 = `data:image/png;base64,${svgToPng(edgeSvg2, { size: W }).toString('base64')}`;
+    const right = pixel(photo({ src: edge2, adjust: { anaglyph: 100 } }), 32, 24);
+    expect(right[1]).toBeGreaterThan(right[0] + 40);
+    // Loin du bord, le blanc reste blanc et le noir reste noir.
+    expect(pixel(photo({ src: edge, adjust: { anaglyph: 100 } }), 56, 24)).toEqual([255, 255, 255]);
+    expect(pixel(photo({ src: edge, adjust: { anaglyph: 100 } }), 8, 24)).toEqual([0, 0, 0]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(photo({ adjust: { anaglyph: 100 } }))).success).toBe(true);
+    for (const adjust of [{ anaglyph: 101 }, { anaglyph: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ anaglyph: 0 })).toBe(true);
+    expect(isNeutral({ anaglyph: 10 })).toBe(false);
+    expect(PHOTO_PRESETS.some((preset) => preset.id === 'anaglyph')).toBe(true);
+  });
+
+  it('paillettes dorées : points d\'or épars sur la photo', () => {
+    expect(glitterFrequency(1000)).toBe(0.036);
+    expect(glitterThreshold(0)).toBe(3.45);
+    expect(glitterThreshold(100)).toBe(3);
+    const filter = adjustFilter('f', { glitter: 100 }, 1000) ?? '';
+    expect(filter).toContain('glit-dots');
+    expect(filter).toContain('feTurbulence');
+    // Sur fond noir, des points dorés apparaissent sans couvrir la photo.
+    const el = photo({ src: solid('#101018'), adjust: { glitter: 100 } });
+    const image = new Resvg(renderDesignPage(page(el), 0), {
+      font: { loadSystemFonts: false },
+    }).render();
+    let gold = 0;
+    let dark = 0;
+    for (let i = 0; i < image.pixels.length; i += 4) {
+      const [r, g, b] = [image.pixels[i], image.pixels[i + 1], image.pixels[i + 2]];
+      if (r > 150 && r > b + 60 && g > b + 30) gold++;
+      if (r < 40 && g < 40 && b < 50) dark++;
+    }
+    expect(gold).toBeGreaterThan(20);
+    expect(gold).toBeLessThan((W * H) / 2);
+    expect(dark).toBeGreaterThan(200);
+    // Sans réglage, le fond reste intact.
+    expect(pixel(photo({ src: solid('#101018') }))).toEqual([16, 16, 24]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(photo({ adjust: { glitter: 100 } }))).success).toBe(true);
+    for (const adjust of [{ glitter: 101 }, { glitter: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ glitter: 0 })).toBe(true);
+    expect(isNeutral({ glitter: 10 })).toBe(false);
+    expect(PHOTO_PRESETS.some((preset) => preset.id === 'glitter')).toBe(true);
+  });
+
+  it('pluie : traits d\'eau pâles verticaux sur la photo', () => {
+    expect(rainFrequency(1000)).toBe(0.058);
+    expect(rainStretch(1000)).toBe(0.0041);
+    expect(rainThreshold(0)).toBe(3.2);
+    expect(rainThreshold(100)).toBe(2.75);
+    const filter = adjustFilter('f', { rain: 100 }, 1000) ?? '';
+    expect(filter).toContain('rain-streaks');
+    expect(filter).toContain('feTurbulence');
+    // Sur fond sombre, des traits pâles bleutés apparaissent sans couvrir la photo.
+    const el = photo({ src: solid('#101820'), adjust: { rain: 100 } });
+    const image = new Resvg(renderDesignPage(page(el), 0), {
+      font: { loadSystemFonts: false },
+    }).render();
+    let pale = 0;
+    let dark = 0;
+    for (let i = 0; i < image.pixels.length; i += 4) {
+      const [r, g, b] = [image.pixels[i], image.pixels[i + 1], image.pixels[i + 2]];
+      if (b > 120 && b > r + 20 && g > r + 10) pale++;
+      if (r < 40 && g < 50 && b < 60) dark++;
+    }
+    expect(pale).toBeGreaterThan(20);
+    expect(pale).toBeLessThan((W * H) / 2);
+    expect(dark).toBeGreaterThan(200);
+    // Sans réglage, le fond reste intact.
+    expect(pixel(photo({ src: solid('#101820') }))).toEqual([16, 24, 32]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(photo({ adjust: { rain: 100 } }))).success).toBe(true);
+    for (const adjust of [{ rain: 101 }, { rain: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ rain: 0 })).toBe(true);
+    expect(isNeutral({ rain: 10 })).toBe(false);
+    expect(PHOTO_PRESETS.some((preset) => preset.id === 'rain')).toBe(true);
+  });
+
+  it('neige : flocons blancs doux sur la photo', () => {
+    expect(snowFrequency(1000)).toBe(0.018);
+    expect(snowBlur(1000)).toBe(1.2);
+    expect(snowThreshold(0)).toBe(3.1);
+    expect(snowThreshold(100)).toBe(2.6);
+    const filter = adjustFilter('f', { snow: 100 }, 1000) ?? '';
+    expect(filter).toContain('snow-flakes');
+    expect(filter).toContain('feTurbulence');
+    // Sur fond sombre, des flocons blancs apparaissent sans couvrir la photo.
+    const el = photo({ src: solid('#101820'), adjust: { snow: 100 } });
+    const image = new Resvg(renderDesignPage(page(el), 0), {
+      font: { loadSystemFonts: false },
+    }).render();
+    let white = 0;
+    let dark = 0;
+    for (let i = 0; i < image.pixels.length; i += 4) {
+      const [r, g, b] = [image.pixels[i], image.pixels[i + 1], image.pixels[i + 2]];
+      if (r > 180 && g > 180 && b > 180) white++;
+      if (r < 40 && g < 50 && b < 60) dark++;
+    }
+    expect(white).toBeGreaterThan(20);
+    expect(white).toBeLessThan((W * H) / 2);
+    expect(dark).toBeGreaterThan(200);
+    // Sans réglage, le fond reste intact.
+    expect(pixel(photo({ src: solid('#101820') }))).toEqual([16, 24, 32]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(photo({ adjust: { snow: 100 } }))).success).toBe(true);
+    for (const adjust of [{ snow: 101 }, { snow: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ snow: 0 })).toBe(true);
+    expect(isNeutral({ snow: 10 })).toBe(false);
+    expect(PHOTO_PRESETS.some((preset) => preset.id === 'snow')).toBe(true);
+  });
+
+  it('confettis : morceaux vert, ambre et crème sur la photo', () => {
+    expect(confettiFrequency(1000)).toEqual([0.03, 0.011]);
+    expect(confettiThreshold(0)).toBe(3.35);
+    expect(confettiThreshold(100)).toBe(2.8);
+    const filter = adjustFilter('f', { confetti: 100 }, 1000) ?? '';
+    expect(filter).toContain('confetti-over-cream');
+    expect(filter).toContain('feTurbulence');
+    // Sur fond sombre, des morceaux colorés apparaissent sans couvrir la photo.
+    const el = photo({ src: solid('#101820'), adjust: { confetti: 100 } });
+    const image = new Resvg(renderDesignPage(page(el), 0), {
+      font: { loadSystemFonts: false },
+    }).render();
+    let green = 0;
+    let amber = 0;
+    let cream = 0;
+    let dark = 0;
+    for (let i = 0; i < image.pixels.length; i += 4) {
+      const [r, g, b] = [image.pixels[i], image.pixels[i + 1], image.pixels[i + 2]];
+      if (g > 70 && g > r + 30 && g > b + 15) green++;
+      if (r > 170 && g > 90 && g < 200 && b < 80) amber++;
+      if (r > 200 && g > 195 && b > 180) cream++;
+      if (r < 40 && g < 50 && b < 60) dark++;
+    }
+    expect(green).toBeGreaterThan(5);
+    expect(amber).toBeGreaterThan(5);
+    expect(cream).toBeGreaterThan(5);
+    expect(green + amber + cream).toBeLessThan((W * H) / 2);
+    expect(dark).toBeGreaterThan(200);
+    // Sans réglage, le fond reste intact.
+    expect(pixel(photo({ src: solid('#101820') }))).toEqual([16, 24, 32]);
+    // Bornes du contrat serveur (plage partagée 0 à 100).
+    expect(designDocSchema.safeParse(page(photo({ adjust: { confetti: 100 } }))).success).toBe(true);
+    for (const adjust of [{ confetti: 101 }, { confetti: -1 }]) {
+      expect(designDocSchema.safeParse(page(photo({ adjust }))).success).toBe(false);
+    }
+    expect(isNeutral({ confetti: 0 })).toBe(true);
+    expect(isNeutral({ confetti: 10 })).toBe(false);
+    expect(PHOTO_PRESETS.some((preset) => preset.id === 'confetti')).toBe(true);
   });
 
   it('détourage : masque appliqué, contour autour de la forme visible', () => {

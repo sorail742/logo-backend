@@ -85,6 +85,40 @@ export interface PhotoAdjust {
   infrared?: number;
   /** Nuit américaine : le jour devient une nuit bleutée (0 à 100). */
   night?: number;
+  /** Dessin animé : aplats saturés cernés d'encre sombre (0 à 100). */
+  cartoon?: number;
+  /** Gravure : hachures diagonales croisées selon l'ombre (0 à 100). */
+  engraving?: number;
+  /** Vitrail : carreaux de verre colorés sertis de plomb sombre (0 à 100). */
+  stainedGlass?: number;
+  /** Pastel : craies mates sur papier grainé, contours tremblés à la main (0 à 100). */
+  pastel?: number;
+  /** Pointillisme : points de couleur posés sur papier crème (0 à 100). */
+  pointillism?: number;
+  /** Broderie : croix de fil coloré cousues sur toile crème (0 à 100). */
+  crossStitch?: number;
+  /** Risographie : deux encres décalées sur papier crème (0 à 100). */
+  risograph?: number;
+  /** Cyanotype : tirage bleu profond, lumières en papier crème (0 à 100). */
+  cyanotype?: number;
+  /** Bogolan : aplats de terre par paliers francs, du brun noir au crème (0 à 100). */
+  bogolan?: number;
+  /** Linogravure : encre verte taillée à la gouge sur papier crème (0 à 100). */
+  linocut?: number;
+  /** Batik : aplats de teinture et veines de cire craquelée crème (0 à 100). */
+  batik?: number;
+  /** Craie sur ardoise : ardoise verte profonde, trait de craie crème poudreux (0 à 100). */
+  chalkboard?: number;
+  /** Anaglyphe 3D : œil gauche rouge et œil droit cyan décalés, lunettes 3D (0 à 100). */
+  anaglyph?: number;
+  /** Paillettes dorées : points d'or épars posés sur la photo (0 à 100). */
+  glitter?: number;
+  /** Pluie : traits d'eau pâles verticaux posés sur la photo (0 à 100). */
+  rain?: number;
+  /** Neige : flocons blancs doux posés sur la photo (0 à 100). */
+  snow?: number;
+  /** Confettis : morceaux de papier vert, ambre et crème posés sur la photo (0 à 100). */
+  confetti?: number;
   /** Vignette : négative, sombre ; positive, claire. */
   vignette?: number;
   /** Grain argentique (0 à 100). */
@@ -132,6 +166,23 @@ export const ADJUST_RANGES = {
   thermal: [0, 100],
   infrared: [0, 100],
   night: [0, 100],
+  cartoon: [0, 100],
+  engraving: [0, 100],
+  stainedGlass: [0, 100],
+  pastel: [0, 100],
+  pointillism: [0, 100],
+  crossStitch: [0, 100],
+  risograph: [0, 100],
+  cyanotype: [0, 100],
+  bogolan: [0, 100],
+  linocut: [0, 100],
+  batik: [0, 100],
+  chalkboard: [0, 100],
+  anaglyph: [0, 100],
+  glitter: [0, 100],
+  rain: [0, 100],
+  snow: [0, 100],
+  confetti: [0, 100],
   vignette: [-100, 100],
   grain: [0, 100],
 } as const;
@@ -668,6 +719,291 @@ export function nightMatrix(strength: number): Matrix {
   return IDENTITY.map((v, i) => v + (target[i] - v) * mix) as Matrix;
 }
 
+/** Niveaux de ton du dessin animé selon la force : aplats doux à 0, francs à 100. */
+export function cartoonLevels(strength: number): number {
+  return Math.max(5, Math.round(11 - 6 * clamp(strength / 100)));
+}
+
+/** Saturation du dessin animé selon la force : fidèle à 0, éclatante à 100. */
+export function cartoonSaturation(strength: number): number {
+  return r4(1 + 0.55 * clamp(strength / 100));
+}
+
+/** Renfort de l'encre du dessin animé selon la force : trait léger à 0, franc à 100. */
+export function cartoonInkGain(strength: number): number {
+  return 1.2 + 2.6 * clamp(strength / 100);
+}
+
+/** Côté d'une cellule de hachures de gravure selon la taille du cadre : traits lisibles en petit. */
+export function engravingCell(size: number): number {
+  return Math.max(8, size * 0.03);
+}
+
+/** Côté d'un carreau de vitrail selon la force : fin à 0, grands carreaux à 100. */
+export function stainedGlassCell(size: number, strength: number): number {
+  return Math.max(10, size * (0.025 + 0.055 * clamp(strength / 100)));
+}
+
+/** Épaisseur du plomb qui sertit chaque carreau de vitrail. */
+export function stainedGlassLead(cell: number): number {
+  return Math.max(1, cell * 0.09);
+}
+
+/** Tremblement du trait de craie pastel selon la force : main posée à 0, geste franc à 100. */
+export function pastelWobble(size: number, strength: number): number {
+  return Math.max(1.5, size * 0.012) * clamp(strength / 100);
+}
+
+/** Finesse du tremblement pastel selon la taille du cadre : traits de craie lisibles en petit. */
+export function pastelFrequency(size: number): number {
+  return 18 / Math.max(1, size);
+}
+
+/** Tons mats du pastel : ombres relevées vers le papier, hautes lumières jamais brûlées. */
+export function pastelTable(strength: number): number[] {
+  const mix = clamp(strength / 100);
+  const lift = 0.1 * mix;
+  return Array.from({ length: 9 }, (_, i) => r4(lift + (1 - lift - 0.04 * mix) * (i / 8)));
+}
+
+/** Grain du papier sous les craies pastel selon la force. */
+export function pastelGrain(strength: number): number {
+  return r4(0.08 + 0.24 * clamp(strength / 100));
+}
+
+/** Côté d'une cellule de points selon la force : points fins à 0, gros points à 100. */
+export function pointillismCell(size: number, strength: number): number {
+  return Math.max(8, size * (0.02 + 0.045 * clamp(strength / 100)));
+}
+
+/** Papier crème visible entre deux points voisins. */
+export function pointillismGap(cell: number): number {
+  return r4(cell * 0.18);
+}
+
+/** Couleur franche des points selon la force, comme un pigment pur. */
+export function pointillismSaturation(strength: number): number {
+  return r4(1 + 0.35 * clamp(strength / 100));
+}
+
+/** Côté d'un carreau de broderie selon la force : croix fines à 0, grosses croix à 100. */
+export function crossStitchCell(size: number, strength: number): number {
+  return Math.max(10, size * (0.025 + 0.055 * clamp(strength / 100)));
+}
+
+/** Couleur franche du fil selon la force, comme un fil teinté. */
+export function crossStitchSaturation(strength: number): number {
+  return r4(1 + 0.25 * clamp(strength / 100));
+}
+
+/** Décalage de la seconde encre risographie selon la force : repérage fin à 0, franc à 100. */
+export function risographOffset(size: number, strength: number): number {
+  return r4(Math.max(1, size * (0.003 + 0.009 * clamp(strength / 100))));
+}
+
+/** Bavure de l'encre risographie selon la force : bords nets à 0, encre qui boit le papier à 100. */
+export function risographBleed(size: number, strength: number): number {
+  return r4(Math.max(0.4, size * (0.0008 + 0.0017 * clamp(strength / 100))));
+}
+
+/** Palette cyanotype : luminance vers bleu de Prusse, bleu clair puis papier crème. */
+const CYANOTYPE_STOPS: [number, [number, number, number]][] = [
+  [0, [10 / 255, 46 / 255, 74 / 255]],
+  [0.35, [21 / 255, 94 / 255, 138 / 255]],
+  [0.65, [91 / 255, 147 / 255, 184 / 255]],
+  [0.85, [188 / 255, 211 / 255, 226 / 255]],
+  [1, [247 / 255, 241 / 255, 227 / 255]],
+];
+
+/** Table cyanotype d'un canal (17 points) : interpolation entre les paliers de la palette. */
+export function cyanotypeTable(channel: 0 | 1 | 2): number[] {
+  return Array.from({ length: 17 }, (_, i) => {
+    const x = i / 16;
+    const upper = CYANOTYPE_STOPS.findIndex(([stop]) => stop >= x);
+    if (upper <= 0) return r4(CYANOTYPE_STOPS[0][1][channel]);
+    const [x0, c0] = CYANOTYPE_STOPS[upper - 1];
+    const [x1, c1] = CYANOTYPE_STOPS[upper];
+    return r4(c0[channel] + ((c1[channel] - c0[channel]) * (x - x0)) / (x1 - x0));
+  });
+}
+
+/** Palette bogolan : cinq aplats de terre, paliers francs comme la boue teintée sur coton. */
+const BOGOLAN_BANDS: [number, [number, number, number]][] = [
+  [0.18, [38 / 255, 26 / 255, 18 / 255]],
+  [0.38, [122 / 255, 62 / 255, 32 / 255]],
+  [0.58, [196 / 255, 128 / 255, 52 / 255]],
+  [0.78, [222 / 255, 184 / 255, 120 / 255]],
+  [1.01, [246 / 255, 236 / 255, 214 / 255]],
+];
+
+/** Table bogolan d'un canal (17 points) : chaque point prend l'aplat de sa bande, sans dégradé. */
+export function bogolanTable(channel: 0 | 1 | 2): number[] {
+  return Array.from({ length: 17 }, (_, i) => {
+    const x = i / 16;
+    const band = BOGOLAN_BANDS.find(([limit]) => x < limit) ?? BOGOLAN_BANDS[BOGOLAN_BANDS.length - 1];
+    return r4(band[1][channel]);
+  });
+}
+
+/** Aplats linogravure : encre verte profonde, ton moyen sauge, papier crème. */
+const LINOCUT_BANDS: [number, [number, number, number]][] = [
+  [0.42, [18 / 255, 63 / 255, 53 / 255]],
+  [0.68, [110 / 255, 150 / 255, 128 / 255]],
+  [1.01, [247 / 255, 241 / 255, 227 / 255]],
+];
+
+/** Table linogravure d'un canal (17 points) : trois aplats francs, aucun dégradé. */
+export function linocutTable(channel: 0 | 1 | 2): number[] {
+  return Array.from({ length: 17 }, (_, i) => {
+    const x = i / 16;
+    const band = LINOCUT_BANDS.find(([limit]) => x < limit) ?? LINOCUT_BANDS[LINOCUT_BANDS.length - 1];
+    return r4(band[1][channel]);
+  });
+}
+
+/** Rugosité de la gouge selon la force : bords presque nets à 0, taille franche à 100. */
+export function linocutRoughness(size: number, strength: number): number {
+  return r4(Math.max(1, size * 0.012) * clamp(strength / 100));
+}
+
+/** Finesse des coups de gouge selon la taille du cadre. */
+export function linocutFrequency(size: number): number {
+  return r4(18 / Math.max(1, size));
+}
+
+/** Niveaux de teinture batik selon la force : sept bains légers à quatre bains francs. */
+export function batikLevels(strength: number): number {
+  return Math.round(7 - 3 * clamp(strength / 100));
+}
+
+/** Table batik (17 points) : chaque canal tombe dans des aplats de teinture, sans dégradé. */
+export function batikTable(strength: number): number[] {
+  const levels = batikLevels(strength);
+  return Array.from({ length: 17 }, (_, i) => r4(Math.round((i / 16) * (levels - 1)) / (levels - 1)));
+}
+
+/** Table des craquelures de cire (17 points) : une veine claire étroite au milieu du bruit. */
+export function batikCrackleTable(): number[] {
+  return Array.from({ length: 17 }, (_, i) => (i === 8 ? 1 : 0));
+}
+
+/** Force des veines de cire craquelée selon le réglage, nulle à force zéro. */
+export function batikCrackle(strength: number): number {
+  return r4(0.5 * clamp(strength / 100));
+}
+
+/** Tremblement du trait de cire selon la force, nul à force zéro. */
+export function batikWobble(size: number, strength: number): number {
+  return r4(Math.max(1, size * 0.006) * clamp(strength / 100));
+}
+
+/** Finesse du trait de cire selon la taille du cadre. */
+export function batikFrequency(size: number): number {
+  return r4(9 / Math.max(1, size));
+}
+
+/** Palette ardoise : luminance vers ardoise verte profonde, sauge puis craie crème. */
+const CHALKBOARD_STOPS: [number, [number, number, number]][] = [
+  [0, [20 / 255, 52 / 255, 43 / 255]],
+  [0.35, [46 / 255, 90 / 255, 76 / 255]],
+  [0.65, [125 / 255, 160 / 255, 140 / 255]],
+  [0.85, [232 / 255, 228 / 255, 210 / 255]],
+  [1, [247 / 255, 241 / 255, 227 / 255]],
+];
+
+/** Table ardoise d'un canal (17 points) : interpolation entre les paliers de la palette. */
+export function chalkboardTable(channel: 0 | 1 | 2): number[] {
+  return Array.from({ length: 17 }, (_, i) => {
+    const x = i / 16;
+    const upper = CHALKBOARD_STOPS.findIndex(([stop]) => stop >= x);
+    if (upper <= 0) return r4(CHALKBOARD_STOPS[0][1][channel]);
+    const [x0, c0] = CHALKBOARD_STOPS[upper - 1];
+    const [x1, c1] = CHALKBOARD_STOPS[upper];
+    return r4(c0[channel] + ((c1[channel] - c0[channel]) * (x - x0)) / (x1 - x0));
+  });
+}
+
+/** Table de la poussière de craie (17 points) : un voile clair étroit dans le haut du bruit. */
+export function chalkboardDustTable(): number[] {
+  return Array.from({ length: 17 }, (_, i) => (i === 14 ? 1 : 0));
+}
+
+/** Force de la poussière de craie selon le réglage, nulle à force zéro. */
+export function chalkboardDust(strength: number): number {
+  return r4(0.35 * clamp(strength / 100));
+}
+
+/** Tremblement du trait de craie selon la force, nul à force zéro. */
+export function chalkboardWobble(size: number, strength: number): number {
+  return r4(Math.max(1, size * 0.008) * clamp(strength / 100));
+}
+
+/** Finesse du trait de craie selon la taille du cadre. */
+export function chalkboardFrequency(size: number): number {
+  return r4(14 / Math.max(1, size));
+}
+
+/** Écart entre les deux yeux de l'anaglyphe selon la force, nul à force zéro, plafonné. */
+export function anaglyphShift(size: number, strength: number): number {
+  return r4(Math.min(18, Math.max(1, size) * 0.02 * clamp(strength / 100)));
+}
+
+/** Couleur franche de l'anaglyphe selon la force, pour que le relief se lise. */
+export function anaglyphSaturation(strength: number): number {
+  return r4(1 + 0.15 * clamp(strength / 100));
+}
+
+/** Finesse du bruit des paillettes selon la taille de la photo. */
+export function glitterFrequency(size: number): number {
+  return r4(36 / Math.max(1, size));
+}
+
+/** Seuil des paillettes : haut à faible force (points rares), plus bas à pleine force. */
+export function glitterThreshold(strength: number): number {
+  return r4(3.45 - 0.45 * clamp(strength / 100));
+}
+
+/** Finesse horizontale des traits de pluie selon la taille de la photo. */
+export function rainFrequency(size: number): number {
+  return r4(58 / Math.max(1, size));
+}
+
+/** Allongement vertical des traits : fréquence verticale très basse. */
+export function rainStretch(size: number): number {
+  return r4(rainFrequency(size) / 14);
+}
+
+/** Seuil de la pluie : haut à faible force (traits rares), plus bas à pleine force. */
+export function rainThreshold(strength: number): number {
+  return r4(3.2 - 0.45 * clamp(strength / 100));
+}
+
+/** Taille des flocons de neige selon la taille de la photo : plus gros que les paillettes. */
+export function snowFrequency(size: number): number {
+  return r4(18 / Math.max(1, size));
+}
+
+/** Douceur des flocons : léger flou qui les rend ronds et cotonneux. */
+export function snowBlur(size: number): number {
+  return r4(Math.max(0.35, size * 0.0012));
+}
+
+/** Seuil de la neige : haut à faible force (flocons rares), plus bas à pleine force. */
+export function snowThreshold(strength: number): number {
+  return r4(3.1 - 0.5 * clamp(strength / 100));
+}
+
+/** Fréquences des confettis : morceaux allongés, plus fins que hauts, selon la taille. */
+export function confettiFrequency(size: number): [number, number] {
+  const base = Math.max(1, size);
+  return [r4(30 / base), r4(11 / base)];
+}
+
+/** Seuil des confettis : haut à faible force (morceaux rares), plus bas à pleine force. */
+export function confettiThreshold(strength: number): number {
+  return r4(3.35 - 0.55 * clamp(strength / 100));
+}
+
 /** Côté d'un carré de mosaïque selon la force de pixellisation : 1,2 % à 12 % du côté de référence. */
 export function pixelateCell(size: number, strength: number): number {
   return Math.max(2, size * (0.012 + 0.108 * clamp(strength / 100)));
@@ -1077,6 +1413,510 @@ export function adjustFilter(id: string, adjust: PhotoAdjust, size: number): str
     // Lu pareil par le navigateur et par resvg.
     chain.step('night', `<feColorMatrix type="matrix" values="${matrixValues(nightMatrix(night))}"/>`);
   }
+  const cartoon = value(adjust, 'cartoon');
+  if (cartoon) {
+    // Dessin animé : la photo est adoucie, saturée puis ramenée à des
+    // aplats francs, et ses contours sont cernés d'encre sombre multipliée
+    // par-dessus, comme une planche dessinée. Seuls les pixels de la photo
+    // servent, aucune couleur inventée. Lu pareil par le navigateur et par
+    // resvg.
+    const source = chain.current;
+    const mix = clamp(cartoon / 100);
+    const levels = cartoonLevels(cartoon);
+    const table = Array.from({ length: levels }, (_, i) => r4(i / (levels - 1))).join(' ');
+    const func = (channel: string) => `<feFunc${channel} type="discrete" tableValues="${table}"/>`;
+    const gain = cartoonInkGain(cartoon);
+    // Plateau central : les zones plates gardent leur aplat intact,
+    // seule une vraie frontière reçoit l'encre.
+    const ink = Array.from({ length: 17 }, (_, i) =>
+      r4(Math.max(0, 1 - Math.max(0, Math.abs(i / 16 - 0.5) - 0.08) * 2 * gain)),
+    );
+    chain.raw(
+      `<feGaussianBlur in="${source}" stdDeviation="${r4(Math.max(0.6, size * 0.0018) * (0.4 + 0.6 * mix))}" result="cartoon-soft"/>` +
+        `<feColorMatrix in="cartoon-soft" type="saturate" values="${cartoonSaturation(cartoon)}" result="cartoon-vivid"/>` +
+        `<feMerge result="cartoon-filled"><feMergeNode in="${source}"/><feMergeNode in="cartoon-vivid"/></feMerge>` +
+        `<feComponentTransfer in="cartoon-filled" result="cartoon-flat">${func('R')}${func('G')}${func('B')}</feComponentTransfer>` +
+        `<feColorMatrix in="${source}" type="matrix" values="${LUMA_ROWS}" result="cartoon-gray"/>` +
+        `<feGaussianBlur in="cartoon-gray" stdDeviation="${r4(Math.max(0.6, size * 0.0012))}" result="cartoon-soft-gray"/>` +
+        `<feConvolveMatrix in="cartoon-soft-gray" order="3" kernelMatrix="-1 -1 -1 -1 8 -1 -1 -1 -1" divisor="1" bias="0.5" preserveAlpha="true" result="cartoon-edge"/>` +
+        transfer(ink).replace(
+          '<feComponentTransfer>',
+          '<feComponentTransfer in="cartoon-edge" result="cartoon-ink">',
+        ) +
+        `<feComposite in="cartoon-flat" in2="cartoon-ink" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="cartoon-drawn"/>` +
+        `<feComposite in="${source}" in2="cartoon-drawn" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="cartoon"/>`,
+    );
+    chain.current = 'cartoon';
+    chain.restoreAlpha = true;
+  }
+  const engraving = value(adjust, 'engraving');
+  if (engraving) {
+    // Gravure : deux familles de hachures diagonales croisées, comme une
+    // planche gravée. Chaque famille est une rampe de gris tuilée en
+    // diagonale ; un pixel passe au noir quand le gris de sa rampe est
+    // sous l'obscurité de la photo, la hachure s'épaissit donc avec
+    // l'ombre, et la famille croisée ne paraît que dans les ombres
+    // profondes. Seule la luminance de la photo sert, aucune couleur
+    // inventée. Lu pareil par le navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(engraving / 100);
+    const cell = engravingCell(size);
+    const steps = 6;
+    const step = cell / steps;
+    let floods = "";
+    const nodesA: string[] = [];
+    const nodesB: string[] = [];
+    for (let j = 0; j < steps; j++) {
+      for (let i = 0; i < steps; i++) {
+        const shade = (rank: number) =>
+          Math.round(255 * (0.08 + 0.84 * (rank / (steps - 1))))
+            .toString(16)
+            .padStart(2, "0");
+        const a = shade((i + j) % steps);
+        const b = shade((i - j + steps) % steps);
+        floods +=
+          `<feFlood flood-color="#${a}${a}${a}" x="${r4(i * step)}" y="${r4(j * step)}" width="${r4(step)}" height="${r4(step)}" result="eng-a${j * steps + i}"/>` +
+          `<feFlood flood-color="#${b}${b}${b}" x="${r4(i * step)}" y="${r4(j * step)}" width="${r4(step)}" height="${r4(step)}" result="eng-b${j * steps + i}"/>`;
+        nodesA.push(`<feMergeNode in="eng-a${j * steps + i}"/>`);
+        nodesB.push(`<feMergeNode in="eng-b${j * steps + i}"/>`);
+      }
+    }
+    chain.raw(
+      `<feColorMatrix in="${source}" type="matrix" values="${LUMA_ROWS}" result="eng-gray"/>` +
+        transfer([1, 0]).replace(
+          "<feComponentTransfer>",
+          '<feComponentTransfer in="eng-gray" result="eng-inv">',
+        ) +
+        floods +
+        `<feMerge x="0" y="0" width="${r4(cell)}" height="${r4(cell)}" result="eng-cell-a">${nodesA.join("")}</feMerge>` +
+        `<feTile in="eng-cell-a" result="eng-lines-a"/>` +
+        `<feMerge x="0" y="0" width="${r4(cell)}" height="${r4(cell)}" result="eng-cell-b">${nodesB.join("")}</feMerge>` +
+        `<feTile in="eng-cell-b" result="eng-lines-b"/>` +
+        `<feComponentTransfer in="eng-inv" result="eng-deep"><feFuncR type="linear" slope="1" intercept="-0.45"/><feFuncG type="linear" slope="1" intercept="-0.45"/><feFuncB type="linear" slope="1" intercept="-0.45"/></feComponentTransfer>` +
+        `<feComposite in="eng-lines-a" in2="eng-inv" operator="arithmetic" k1="0" k2="12" k3="-12" k4="0.5" result="eng-bw-a"/>` +
+        `<feComposite in="eng-lines-b" in2="eng-deep" operator="arithmetic" k1="0" k2="12" k3="-12" k4="0.5" result="eng-bw-b"/>` +
+        `<feComposite in="eng-bw-a" in2="eng-bw-b" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="eng-lines"/>` +
+        `<feComposite in="${source}" in2="eng-lines" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="engraving"/>`,
+    );
+    chain.current = 'engraving';
+    chain.restoreAlpha = true;
+  }
+  const stainedGlass = value(adjust, 'stainedGlass');
+  if (stainedGlass) {
+    // Vitrail : la couleur au centre de chaque carreau est échantillonnée
+    // comme la mosaïque, saturée puis ramenée à des aplats francs, et une
+    // grille de plomb sombre sertit chaque carreau, comme un vitrail.
+    // Seuls les pixels de la photo servent, aucune couleur inventée. Lu
+    // pareil par le navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(stainedGlass / 100);
+    const cell = stainedGlassCell(size, stainedGlass);
+    const half = cell / 2;
+    const lead = stainedGlassLead(cell);
+    const levels = 7;
+    const table = Array.from({ length: levels }, (_, i) => r4(i / (levels - 1))).join(' ');
+    const func = (channel: string) => `<feFunc${channel} type="discrete" tableValues="${table}"/>`;
+    chain.raw(
+      `<feFlood x="${r4(half - 0.5)}" y="${r4(half - 0.5)}" width="1" height="1" result="glass-dot"/>` +
+        `<feComposite in="glass-dot" width="${r4(cell)}" height="${r4(cell)}" result="glass-cell"/>` +
+        `<feTile in="glass-cell" result="glass-grid"/>` +
+        `<feComposite in="${source}" in2="glass-grid" operator="in" result="glass-sample"/>` +
+        `<feMorphology in="glass-sample" operator="dilate" radius="${r4(Math.max(0.5, half - 0.5))}" result="glass-panes"/>` +
+        `<feColorMatrix in="glass-panes" type="saturate" values="${r4(1 + 0.45 * mix)}" result="glass-vivid"/>` +
+        `<feComponentTransfer in="glass-vivid" result="glass-flat">${func('R')}${func('G')}${func('B')}</feComponentTransfer>` +
+        `<feFlood flood-color="#232323" x="0" y="0" width="${r4(cell)}" height="${r4(cell)}" result="glass-lead-dark"/>` +
+        `<feFlood flood-color="#ffffff" x="${r4(lead)}" y="${r4(lead)}" width="${r4(cell - 2 * lead)}" height="${r4(cell - 2 * lead)}" result="glass-lead-open"/>` +
+        `<feMerge x="0" y="0" width="${r4(cell)}" height="${r4(cell)}" result="glass-lead-cell"><feMergeNode in="glass-lead-dark"/><feMergeNode in="glass-lead-open"/></feMerge>` +
+        `<feTile in="glass-lead-cell" result="glass-lead"/>` +
+        `<feComposite in="glass-flat" in2="glass-lead" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="glass-leaded"/>` +
+        `<feComposite in="${source}" in2="glass-leaded" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="stainedGlass"/>`,
+    );
+    chain.current = 'stainedGlass';
+    chain.restoreAlpha = true;
+  }
+  const pastel = value(adjust, 'pastel');
+  if (pastel) {
+    // Pastel : la photo est adoucie, ses contours tremblent comme un trait
+    // de craie, ses tons deviennent mats et relevés vers le papier, puis le
+    // grain du papier traverse la couleur. Seuls les pixels de la photo
+    // servent, aucune couleur inventée. Lu pareil par le navigateur et par
+    // resvg.
+    const source = chain.current;
+    const mix = clamp(pastel / 100);
+    const table = pastelTable(pastel).join(' ');
+    const func = (channel: string) =>
+      `<feFunc${channel} type="discrete" tableValues="${table}"/>`;
+    const paper = pastelGrain(pastel);
+    chain.raw(
+      `<feGaussianBlur in="${source}" stdDeviation="${r4(Math.max(0.5, size * 0.0012) * (0.4 + 0.6 * mix))}" result="pastel-soft"/>` +
+        `<feTurbulence type="fractalNoise" baseFrequency="${r4(pastelFrequency(size))}" numOctaves="2" seed="13" result="pastel-noise"/>` +
+        `<feComponentTransfer in="pastel-noise" result="pastel-centered"><feFuncR type="linear" slope="2" intercept="-0.5"/><feFuncG type="linear" slope="2" intercept="-0.5"/></feComponentTransfer>` +
+        `<feDisplacementMap in="pastel-soft" in2="pastel-centered" scale="${r4(pastelWobble(size, pastel))}" xChannelSelector="R" yChannelSelector="G" result="pastel-moved"/>` +
+        `<feMerge result="pastel-filled"><feMergeNode in="${source}"/><feMergeNode in="pastel-moved"/></feMerge>` +
+        `<feColorMatrix in="pastel-filled" type="saturate" values="${r4(1 - 0.18 * mix)}" result="pastel-matte"/>` +
+        `<feComponentTransfer in="pastel-matte" result="pastel-tones">${func('R')}${func('G')}${func('B')}</feComponentTransfer>` +
+        `<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="19" stitchTiles="stitch" result="pastel-paper-noise"/>` +
+        `<feColorMatrix in="pastel-paper-noise" type="matrix" values="0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0 0 0 0 1" result="pastel-paper"/>` +
+        `<feComposite in="pastel-tones" in2="pastel-paper" operator="arithmetic" k1="0" k2="1" k3="${paper}" k4="${r4(-paper / 2)}" result="pastel-chalk"/>` +
+        `<feComposite in="${source}" in2="pastel-chalk" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="pastel"/>`,
+    );
+    chain.current = 'pastel';
+    chain.restoreAlpha = true;
+  }
+  const pointillism = value(adjust, 'pointillism');
+  if (pointillism) {
+    // Pointillisme : la couleur au centre de chaque cellule devient un
+    // point rond et franc, posé sur un papier crème qui reste visible
+    // entre les points, comme une toile pointilliste. Seuls les pixels
+    // de la photo servent, aucune couleur de point inventée. Lu pareil
+    // par le navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(pointillism / 100);
+    const cell = pointillismCell(size, pointillism);
+    const half = cell / 2;
+    const gap = pointillismGap(cell);
+    chain.raw(
+      `<feFlood x="${r4(half - 0.5)}" y="${r4(half - 0.5)}" width="1" height="1" result="point-dot"/>` +
+        `<feComposite in="point-dot" width="${r4(cell)}" height="${r4(cell)}" result="point-cell"/>` +
+        `<feTile in="point-cell" result="point-grid"/>` +
+        `<feComposite in="${source}" in2="point-grid" operator="in" result="point-sample"/>` +
+        `<feMorphology in="point-sample" operator="dilate" radius="${r4(Math.max(0.5, half - 0.5))}" result="point-flat"/>` +
+        `<feColorMatrix in="point-flat" type="saturate" values="${pointillismSaturation(pointillism)}" result="point-vivid"/>` +
+        `<feFlood flood-color="#000000" x="0" y="0" width="${r4(cell)}" height="${r4(cell)}" result="point-mask-dark"/>` +
+        `<feFlood flood-color="#ffffff" x="${gap}" y="${gap}" width="${r4(cell - 2 * gap)}" height="${r4(cell - 2 * gap)}" result="point-mask-open"/>` +
+        `<feMerge x="0" y="0" width="${r4(cell)}" height="${r4(cell)}" result="point-mask-cell"><feMergeNode in="point-mask-dark"/><feMergeNode in="point-mask-open"/></feMerge>` +
+        `<feTile in="point-mask-cell" result="point-mask-grid"/>` +
+        `<feGaussianBlur in="point-mask-grid" stdDeviation="${r4(cell * 0.07)}" result="point-mask-soft"/>` +
+        `<feComponentTransfer in="point-mask-soft" result="point-mask"><feFuncR type="linear" slope="3.2" intercept="-1.1"/><feFuncG type="linear" slope="3.2" intercept="-1.1"/><feFuncB type="linear" slope="3.2" intercept="-1.1"/></feComponentTransfer>` +
+        `<feComponentTransfer in="point-mask" result="point-paper-mask"><feFuncR type="table" tableValues="1 0"/><feFuncG type="table" tableValues="1 0"/><feFuncB type="table" tableValues="1 0"/></feComponentTransfer>` +
+        `<feComposite in="point-vivid" in2="point-mask" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="point-dots"/>` +
+        `<feFlood flood-color="#f7f1e3" result="point-paper"/>` +
+        `<feComposite in="point-paper" in2="point-paper-mask" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="point-gaps"/>` +
+        `<feComposite in="point-dots" in2="point-gaps" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="point-canvas"/>` +
+        `<feComposite in="${source}" in2="point-canvas" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="pointillism"/>`,
+    );
+    chain.current = 'pointillism';
+    chain.restoreAlpha = true;
+  }
+  const crossStitch = value(adjust, "crossStitch");
+  if (crossStitch) {
+    // Broderie : la couleur au centre de chaque carreau devient un fil
+    // cousu en croix sur une toile crème qui reste visible entre les
+    // croix, comme un ouvrage au point de croix. Seuls les pixels de la
+    // photo servent, aucune couleur de fil inventée. Lu pareil par le
+    // navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(crossStitch / 100);
+    const cell = crossStitchCell(size, crossStitch);
+    const half = cell / 2;
+    const steps = 8;
+    const step = cell / steps;
+    let floods = "";
+    const nodes: string[] = [];
+    for (let j = 0; j < steps; j++) {
+      for (let i = 0; i < steps; i++) {
+        const thread = Math.abs(i - j) <= 1 || Math.abs(i + j - (steps - 1)) <= 1;
+        floods += `<feFlood flood-color="${thread ? "#ffffff" : "#000000"}" x="${r4(i * step)}" y="${r4(j * step)}" width="${r4(step)}" height="${r4(step)}" result="cross-mask-${j * steps + i}"/>`;
+        nodes.push(`<feMergeNode in="cross-mask-${j * steps + i}"/>`);
+      }
+    }
+    chain.raw(
+      `<feFlood x="${r4(half - 0.5)}" y="${r4(half - 0.5)}" width="1" height="1" result="cross-dot"/>` +
+        `<feComposite in="cross-dot" width="${r4(cell)}" height="${r4(cell)}" result="cross-cell"/>` +
+        `<feTile in="cross-cell" result="cross-grid"/>` +
+        `<feComposite in="${source}" in2="cross-grid" operator="in" result="cross-sample"/>` +
+        `<feMorphology in="cross-sample" operator="dilate" radius="${r4(Math.max(0.5, half - 0.5))}" result="cross-flat"/>` +
+        `<feColorMatrix in="cross-flat" type="saturate" values="${crossStitchSaturation(crossStitch)}" result="cross-vivid"/>` +
+        floods +
+        `<feMerge x="0" y="0" width="${r4(cell)}" height="${r4(cell)}" result="cross-mask-cell">${nodes.join("")}</feMerge>` +
+        `<feTile in="cross-mask-cell" result="cross-mask-grid"/>` +
+        `<feGaussianBlur in="cross-mask-grid" stdDeviation="${r4(cell * 0.03)}" result="cross-mask-soft"/>` +
+        `<feComponentTransfer in="cross-mask-soft" result="cross-mask"><feFuncR type="linear" slope="3" intercept="-1"/><feFuncG type="linear" slope="3" intercept="-1"/><feFuncB type="linear" slope="3" intercept="-1"/></feComponentTransfer>` +
+        `<feComponentTransfer in="cross-mask" result="cross-cloth-mask"><feFuncR type="table" tableValues="1 0"/><feFuncG type="table" tableValues="1 0"/><feFuncB type="table" tableValues="1 0"/></feComponentTransfer>` +
+        `<feComposite in="cross-vivid" in2="cross-mask" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="cross-threads"/>` +
+        `<feFlood flood-color="#f3ead8" result="cross-cloth"/>` +
+        `<feComposite in="cross-cloth" in2="cross-cloth-mask" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="cross-gaps"/>` +
+        `<feComposite in="cross-threads" in2="cross-gaps" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="cross-canvas"/>` +
+        `<feComposite in="${source}" in2="cross-canvas" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="crossStitch"/>`,
+    );
+    chain.current = "crossStitch";
+    chain.restoreAlpha = true;
+  }
+  const risograph = value(adjust, "risograph");
+  if (risograph) {
+    // Risographie : les ombres partent en encre verte profonde, les tons
+    // moyens en encre corail décalée comme un repérage d'imprimerie, le
+    // tout multiplié sur un papier crème. Seule la luminance de la photo
+    // dose les encres, aucune forme inventée. Lu pareil par le navigateur
+    // et par resvg.
+    const source = chain.current;
+    const mix = clamp(risograph / 100);
+    const offset = risographOffset(size, risograph);
+    const bleed = risographBleed(size, risograph);
+    chain.raw(
+      `<feColorMatrix in="${source}" type="saturate" values="0" result="riso-gray"/>` +
+        `<feComponentTransfer in="riso-gray" result="riso-shadow-raw"><feFuncR type="linear" slope="-1.5385" intercept="1"/><feFuncG type="linear" slope="-1.5385" intercept="1"/><feFuncB type="linear" slope="-1.5385" intercept="1"/></feComponentTransfer>` +
+        `<feGaussianBlur in="riso-shadow-raw" stdDeviation="${bleed}" result="riso-shadow-soft"/>` +
+        `<feColorMatrix in="riso-shadow-soft" type="matrix" values="${OPAQUE}" result="riso-shadow"/>` +
+        `<feComponentTransfer in="riso-gray" result="riso-mid-raw"><feFuncR type="table" tableValues="0 0.25 0.65 0.95 0.75 0.35 0"/><feFuncG type="table" tableValues="0 0.25 0.65 0.95 0.75 0.35 0"/><feFuncB type="table" tableValues="0 0.25 0.65 0.95 0.75 0.35 0"/></feComponentTransfer>` +
+        `<feGaussianBlur in="riso-mid-raw" stdDeviation="${bleed}" result="riso-mid-soft"/>` +
+        `<feOffset in="riso-mid-soft" dx="${offset}" dy="${r4(-offset * 0.6)}" result="riso-mid-shift"/>` +
+        `<feColorMatrix in="riso-mid-shift" type="matrix" values="${OPAQUE}" result="riso-mid"/>` +
+        `<feComponentTransfer in="riso-shadow" result="riso-shadow-inv"><feFuncR type="table" tableValues="1 0"/><feFuncG type="table" tableValues="1 0"/><feFuncB type="table" tableValues="1 0"/></feComponentTransfer>` +
+        `<feComponentTransfer in="riso-mid" result="riso-mid-inv"><feFuncR type="table" tableValues="1 0"/><feFuncG type="table" tableValues="1 0"/><feFuncB type="table" tableValues="1 0"/></feComponentTransfer>` +
+        `<feFlood flood-color="#0e6e5c" result="riso-green"/>` +
+        `<feFlood flood-color="#e4572e" result="riso-coral"/>` +
+        `<feFlood flood-color="#f7f1e3" result="riso-paper"/>` +
+        `<feComposite in="riso-green" in2="riso-shadow" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="riso-green-ink"/>` +
+        `<feComposite in="riso-paper" in2="riso-shadow-inv" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="riso-green-paper"/>` +
+        `<feComposite in="riso-green-ink" in2="riso-green-paper" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="riso-green-layer"/>` +
+        `<feComposite in="riso-coral" in2="riso-mid" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="riso-coral-ink"/>` +
+        `<feComposite in="riso-paper" in2="riso-mid-inv" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="riso-coral-paper"/>` +
+        `<feComposite in="riso-coral-ink" in2="riso-coral-paper" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="riso-coral-layer"/>` +
+        `<feComposite in="riso-green-layer" in2="riso-coral-layer" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="riso-print"/>` +
+        `<feComposite in="${source}" in2="riso-print" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="risograph"/>`,
+    );
+    chain.current = "risograph";
+    chain.restoreAlpha = true;
+  }
+  const cyanotype = value(adjust, 'cyanotype');
+  if (cyanotype) {
+    // Cyanotype : la luminance de la photo traverse la palette du tirage
+    // bleu, ombres en bleu de Prusse profond, tons moyens en bleu clair,
+    // lumières en papier crème, comme un tirage solaire ancien. Seule la
+    // luminance sert, aucun détail inventé. Lu pareil par le navigateur
+    // et par resvg.
+    const source = chain.current;
+    const mix = clamp(cyanotype / 100);
+    chain.raw(
+      `<feColorMatrix in="${source}" type="matrix" values="${LUMA_ROWS}" result="cyano-gray"/>` +
+        transfer(cyanotypeTable(0), cyanotypeTable(1), cyanotypeTable(2)).replace(
+          '<feComponentTransfer>',
+          '<feComponentTransfer in="cyano-gray" result="cyano-map">',
+        ) +
+        `<feComposite in="${source}" in2="cyano-map" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="cyanotype"/>`,
+    );
+    chain.current = 'cyanotype';
+    chain.restoreAlpha = true;
+  }
+  const bogolan = value(adjust, "bogolan");
+  if (bogolan) {
+    // Bogolan : la luminance de la photo tombe dans cinq aplats de terre
+    // aux paliers francs, brun noir, rouille, ocre, sable puis crème,
+    // comme la boue teintée des tissus bogolan. Seule la luminance sert,
+    // aucun motif inventé. Lu pareil par le navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(bogolan / 100);
+    chain.raw(
+      `<feColorMatrix in="${source}" type="matrix" values="${LUMA_ROWS}" result="bogo-gray"/>` +
+        transfer(bogolanTable(0), bogolanTable(1), bogolanTable(2)).replace(
+          "<feComponentTransfer>",
+          '<feComponentTransfer in="bogo-gray" result="bogo-map">',
+        ) +
+        `<feComposite in="${source}" in2="bogo-map" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="bogolan"/>`,
+    );
+    chain.current = "bogolan";
+    chain.restoreAlpha = true;
+  }
+  const linocut = value(adjust, 'linocut');
+  if (linocut) {
+    // Linogravure : la luminance est d'abord déplacée par un bruit fin
+    // comme des coups de gouge, posée sur la luminance d'origine qui
+    // remplit les bords sans trou, puis tombe dans trois aplats francs,
+    // encre verte profonde, ton moyen sauge, papier crème. Seule la
+    // luminance sert, aucun motif inventé. Lu pareil par le navigateur
+    // et par resvg.
+    const source = chain.current;
+    const mix = clamp(linocut / 100);
+    chain.raw(
+      `<feColorMatrix in="${source}" type="matrix" values="${LUMA_ROWS}" result="lino-gray"/>` +
+        `<feTurbulence type="fractalNoise" baseFrequency="${r4(linocutFrequency(size))}" numOctaves="2" seed="23" result="lino-noise"/>` +
+        `<feComponentTransfer in="lino-noise" result="lino-centered"><feFuncR type="linear" slope="2.5" intercept="-0.5"/><feFuncG type="linear" slope="2.5" intercept="-0.5"/></feComponentTransfer>` +
+        `<feDisplacementMap in="lino-gray" in2="lino-centered" scale="${r4(linocutRoughness(size, linocut))}" xChannelSelector="R" yChannelSelector="G" result="lino-moved"/>` +
+        `<feMerge result="lino-carved"><feMergeNode in="lino-gray"/><feMergeNode in="lino-moved"/></feMerge>` +
+        transfer(linocutTable(0), linocutTable(1), linocutTable(2)).replace(
+          "<feComponentTransfer>",
+          '<feComponentTransfer in="lino-carved" result="lino-map">',
+        ) +
+        `<feComposite in="${source}" in2="lino-map" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="linocut"/>`,
+    );
+    chain.current = 'linocut';
+    chain.restoreAlpha = true;
+  }
+  const batik = value(adjust, 'batik');
+  if (batik) {
+    // Batik : le trait de cire tremble légèrement, les couleurs tombent
+    // dans des aplats de teinture saturés, puis les craquelures de la
+    // cire laissent des veines crème fines, comme un tissu teint à la
+    // main. Les couleurs de la photo restent, aucun motif inventé. Lu
+    // pareil par le navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(batik / 100);
+    const table = batikTable(batik);
+    chain.raw(
+      `<feTurbulence type="fractalNoise" baseFrequency="${r4(batikFrequency(size))}" numOctaves="2" seed="31" result="batik-noise"/>` +
+        `<feComponentTransfer in="batik-noise" result="batik-centered"><feFuncR type="linear" slope="2.5" intercept="-0.5"/><feFuncG type="linear" slope="2.5" intercept="-0.5"/></feComponentTransfer>` +
+        `<feDisplacementMap in="${source}" in2="batik-centered" scale="${r4(batikWobble(size, batik))}" xChannelSelector="R" yChannelSelector="G" result="batik-moved"/>` +
+        `<feMerge result="batik-filled"><feMergeNode in="${source}"/><feMergeNode in="batik-moved"/></feMerge>` +
+        `<feColorMatrix in="batik-filled" type="saturate" values="1.18" result="batik-vivid"/>` +
+        transfer(table, table, table).replace(
+          '<feComponentTransfer>',
+          '<feComponentTransfer in="batik-vivid" result="batik-dye">',
+        ) +
+        `<feTurbulence type="fractalNoise" baseFrequency="${r4(batikFrequency(size) * 2.2)}" numOctaves="3" seed="41" result="batik-crackle-noise"/>` +
+        `<feColorMatrix in="batik-crackle-noise" type="matrix" values="${LUMA_ROWS}" result="batik-crackle-gray"/>` +
+        transfer(batikCrackleTable()).replace(
+          '<feComponentTransfer>',
+          '<feComponentTransfer in="batik-crackle-gray" result="batik-veins">',
+        ) +
+        `<feFlood flood-color="#f7f1e3" result="batik-cream"/>` +
+        `<feComposite in="batik-cream" in2="batik-veins" operator="arithmetic" k1="${r4(batikCrackle(batik))}" k2="0" k3="0" k4="0" result="batik-wax"/>` +
+        `<feComposite in="batik-dye" in2="batik-wax" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="batik-print"/>` +
+        `<feComposite in="${source}" in2="batik-print" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="batik"/>`,
+    );
+    chain.current = 'batik';
+    chain.restoreAlpha = true;
+  }
+  const chalkboard = value(adjust, "chalkboard");
+  if (chalkboard) {
+    // Craie sur ardoise : la luminance tremble légèrement comme un trait
+    // de craie à la main, posée sur la luminance d'origine qui remplit
+    // les bords sans trou, puis traverse la palette de l'ardoise verte
+    // profonde vers la craie crème. Une poussière de craie fine voile
+    // la surface. Seule la luminance sert, aucun dessin inventé. Lu
+    // pareil par le navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(chalkboard / 100);
+    chain.raw(
+      `<feColorMatrix in="${source}" type="matrix" values="${LUMA_ROWS}" result="chalk-gray"/>` +
+        `<feTurbulence type="fractalNoise" baseFrequency="${r4(chalkboardFrequency(size))}" numOctaves="2" seed="53" result="chalk-noise"/>` +
+        `<feComponentTransfer in="chalk-noise" result="chalk-centered"><feFuncR type="linear" slope="2.5" intercept="-0.5"/><feFuncG type="linear" slope="2.5" intercept="-0.5"/></feComponentTransfer>` +
+        `<feDisplacementMap in="chalk-gray" in2="chalk-centered" scale="${r4(chalkboardWobble(size, chalkboard))}" xChannelSelector="R" yChannelSelector="G" result="chalk-moved"/>` +
+        `<feMerge result="chalk-drawn"><feMergeNode in="chalk-gray"/><feMergeNode in="chalk-moved"/></feMerge>` +
+        transfer(chalkboardTable(0), chalkboardTable(1), chalkboardTable(2)).replace(
+          "<feComponentTransfer>",
+          '<feComponentTransfer in="chalk-drawn" result="chalk-map">',
+        ) +
+        `<feTurbulence type="fractalNoise" baseFrequency="${r4(chalkboardFrequency(size) * 2.6)}" numOctaves="3" seed="67" result="chalk-dust-noise"/>` +
+        `<feColorMatrix in="chalk-dust-noise" type="matrix" values="${LUMA_ROWS}" result="chalk-dust-gray"/>` +
+        transfer(chalkboardDustTable()).replace(
+          "<feComponentTransfer>",
+          '<feComponentTransfer in="chalk-dust-gray" result="chalk-dust-mask">',
+        ) +
+        `<feFlood flood-color="#f7f1e3" result="chalk-cream"/>` +
+        `<feComposite in="chalk-cream" in2="chalk-dust-mask" operator="arithmetic" k1="${r4(chalkboardDust(chalkboard))}" k2="0" k3="0" k4="0" result="chalk-dust"/>` +
+        `<feComposite in="chalk-map" in2="chalk-dust" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="chalk-board"/>` +
+        `<feComposite in="${source}" in2="chalk-board" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="chalkboard"/>`,
+    );
+    chain.current = "chalkboard";
+    chain.restoreAlpha = true;
+  }
+  const anaglyph = value(adjust, 'anaglyph');
+  if (anaglyph) {
+    // Anaglyphe 3D : la même photo est posée deux fois, décalée en sens
+    // opposé. La copie de gauche ne garde que le rouge, celle de droite
+    // le vert et le bleu, puis les deux se recombinent. Avec des lunettes
+    // rouge et cyan, chaque œil voit sa copie et le relief apparaît.
+    // Seuls les pixels de la photo bougent. Lu pareil par le navigateur
+    // et par resvg.
+    const source = chain.current;
+    const mix = clamp(anaglyph / 100);
+    const shift = anaglyphShift(size, anaglyph);
+    const redOnly = "1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1";
+    const cyanOnly = "0 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1";
+    chain.raw(
+      `<feColorMatrix in="${source}" type="saturate" values="${r4(anaglyphSaturation(anaglyph))}" result="ana-vivid"/>` +
+        `<feColorMatrix in="ana-vivid" type="matrix" values="${redOnly}" result="ana-red0"/>` +
+        `<feOffset in="ana-red0" dx="${r4(-shift)}" dy="0" result="ana-red"/>` +
+        `<feColorMatrix in="ana-vivid" type="matrix" values="${cyanOnly}" result="ana-cyan0"/>` +
+        `<feOffset in="ana-cyan0" dx="${r4(shift)}" dy="0" result="ana-cyan"/>` +
+        `<feComposite in="ana-red" in2="ana-cyan" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="ana-pair"/>` +
+        `<feComposite in="${source}" in2="ana-pair" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="anaglyph"/>`,
+    );
+    chain.current = 'anaglyph';
+    chain.restoreAlpha = true;
+  }
+  const glitter = value(adjust, 'glitter');
+  if (glitter) {
+    // Paillettes dorées : un bruit fin seuillé ne garde que des points
+    // épars, teintés or, posés sur la photo. Plus la force monte, plus
+    // les points sont nombreux. Lu pareil par le navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(glitter / 100);
+    chain.raw(
+      `<feTurbulence type="fractalNoise" baseFrequency="${r4(glitterFrequency(size))}" numOctaves="2" seed="71" stitchTiles="stitch" result="glit-noise"/>` +
+        `<feColorMatrix in="glit-noise" type="matrix" values="0 0 0 0 1 0 0 0 0 0.78 0 0 0 0 0.25 6 0 0 0 ${r4(-glitterThreshold(glitter))}" result="glit-raw"/>` +
+        `<feComponentTransfer in="glit-raw" result="glit-dots"><feFuncA type="gamma" amplitude="1" exponent="2" offset="0"/></feComponentTransfer>` +
+        `<feComposite in="glit-dots" in2="${source}" operator="over" result="glit-over"/>` +
+        `<feComposite in="${source}" in2="glit-over" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="glitter"/>`,
+    );
+    chain.current = 'glitter';
+    chain.restoreAlpha = true;
+  }
+  const rain = value(adjust, 'rain');
+  if (rain) {
+    // Pluie : un bruit très allongé verticalement, seuillé, ne garde que
+    // des traits d'eau pâles posés sur la photo. Plus la force monte, plus
+    // les traits sont nombreux. Lu pareil par le navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(rain / 100);
+    chain.raw(
+      `<feTurbulence type="fractalNoise" baseFrequency="${r4(rainFrequency(size))} ${r4(rainStretch(size))}" numOctaves="2" seed="97" stitchTiles="stitch" result="rain-noise"/>` +
+        `<feColorMatrix in="rain-noise" type="matrix" values="0 0 0 0 0.82 0 0 0 0 0.9 0 0 0 0 1 5 0 0 0 ${r4(-rainThreshold(rain))}" result="rain-raw"/>` +
+        `<feComponentTransfer in="rain-raw" result="rain-streaks"><feFuncA type="gamma" amplitude="1" exponent="1.6" offset="0"/></feComponentTransfer>` +
+        `<feComposite in="rain-streaks" in2="${source}" operator="over" result="rain-over"/>` +
+        `<feComposite in="${source}" in2="rain-over" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="rain"/>`,
+    );
+    chain.current = 'rain';
+    chain.restoreAlpha = true;
+  }
+  const snow = value(adjust, 'snow');
+  if (snow) {
+    // Neige : un bruit basse fréquence seuillé puis adouci ne garde que des
+    // flocons blancs doux posés sur la photo. Plus la force monte, plus ils
+    // sont nombreux. Lu pareil par le navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(snow / 100);
+    chain.raw(
+      `<feTurbulence type="fractalNoise" baseFrequency="${r4(snowFrequency(size))}" numOctaves="2" seed="131" stitchTiles="stitch" result="snow-noise"/>` +
+        `<feColorMatrix in="snow-noise" type="matrix" values="0 0 0 0 0.96 0 0 0 0 0.98 0 0 0 0 1 5 0 0 0 ${r4(-snowThreshold(snow))}" result="snow-raw"/>` +
+        `<feComponentTransfer in="snow-raw" result="snow-soft"><feFuncA type="gamma" amplitude="1" exponent="1.4" offset="0"/></feComponentTransfer>` +
+        `<feGaussianBlur in="snow-soft" stdDeviation="${r4(snowBlur(size))}" result="snow-flakes"/>` +
+        `<feComposite in="snow-flakes" in2="${source}" operator="over" result="snow-over"/>` +
+        `<feComposite in="${source}" in2="snow-over" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="snow"/>`,
+    );
+    chain.current = 'snow';
+    chain.restoreAlpha = true;
+  }
+  const confetti = value(adjust, 'confetti');
+  if (confetti) {
+    // Confettis : trois bruits allongés seuillés, teintés vert Marka, ambre et
+    // crème, posés en morceaux de papier sur la photo. Plus la force monte,
+    // plus ils sont nombreux. Lu pareil par le navigateur et par resvg.
+    const source = chain.current;
+    const mix = clamp(confetti / 100);
+    const [fx, fy] = confettiFrequency(size);
+    const t = confettiThreshold(confetti);
+    const layers: [string, number, string, number][] = [
+      ['green', 149, '0.04 0.42 0.29', 0],
+      ['amber', 157, '0.95 0.62 0.05', 0.08],
+      ['cream', 163, '0.97 0.94 0.88', 0.16],
+    ];
+    let current = source;
+    let svg = '';
+    for (const [name, seed, rgb, offset] of layers) {
+      const [r, g, b] = rgb.split(' ');
+      svg +=
+        `<feTurbulence type="fractalNoise" baseFrequency="${r4(fx)} ${r4(fy)}" numOctaves="2" seed="${seed}" stitchTiles="stitch" result="confetti-noise-${name}"/>` +
+        `<feColorMatrix in="confetti-noise-${name}" type="matrix" values="0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${b} 5 0 0 0 ${r4(-(t + offset))}" result="confetti-${name}"/>` +
+        `<feComposite in="confetti-${name}" in2="${current}" operator="over" result="confetti-over-${name}"/>`;
+      current = `confetti-over-${name}`;
+    }
+    svg += `<feComposite in="${source}" in2="${current}" operator="arithmetic" k1="0" k2="${r4(1 - mix)}" k3="${r4(mix)}" k4="0" result="confetti"/>`;
+    chain.raw(svg);
+    chain.current = 'confetti';
+    chain.restoreAlpha = true;
+  }
   const grain = value(adjust, 'grain') / 100;
   if (grain) {
     const g = grain * 0.32;
@@ -1292,6 +2132,23 @@ export const PHOTO_PRESETS: readonly PhotoPreset[] = [
   { id: 'thermal', adjust: { thermal: 100, contrast: 8 } },
   { id: 'infrared', adjust: { infrared: 100, contrast: 10, saturation: 10 } },
   { id: 'night', adjust: { night: 100, contrast: 12, vignette: -25 } },
+  { id: 'cartoon', adjust: { cartoon: 85, contrast: 8 } },
+  { id: 'engraving', adjust: { engraving: 100, contrast: 10 } },
+  { id: 'stained-glass', adjust: { stainedGlass: 90, contrast: 8 } },
+  { id: 'pastel', adjust: { pastel: 90, saturation: 6 } },
+  { id: 'pointillism', adjust: { pointillism: 90, saturation: 10 } },
+  { id: 'cross-stitch', adjust: { crossStitch: 90, saturation: 8 } },
+  { id: 'risograph', adjust: { risograph: 90, grain: 22, contrast: 6 } },
+  { id: 'cyanotype', adjust: { cyanotype: 95, grain: 14, contrast: 8 } },
+  { id: 'bogolan', adjust: { bogolan: 95, grain: 18, contrast: 6 } },
+  { id: 'linocut', adjust: { linocut: 95, grain: 16, contrast: 10 } },
+  { id: 'batik', adjust: { batik: 90, saturation: 8, contrast: 6 } },
+  { id: 'chalkboard', adjust: { chalkboard: 95, grain: 12, contrast: 6 } },
+  { id: 'anaglyph', adjust: { anaglyph: 85, contrast: 8 } },
+  { id: 'glitter', adjust: { glitter: 80, saturation: 6 } },
+  { id: 'rain', adjust: { rain: 80, saturation: -8, contrast: 4 } },
+  { id: 'snow', adjust: { snow: 85, saturation: -6, contrast: 2 } },
+  { id: 'confetti', adjust: { confetti: 85, saturation: 6, contrast: 2 } },
   {
     id: 'miniature',
     adjust: { tiltShift: 75, tiltPosition: 50, tiltWidth: 28, saturation: 15, contrast: 10 },
